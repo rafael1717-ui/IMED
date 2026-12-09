@@ -523,6 +523,8 @@ await scenario('mapa 3D: prédios do mapa (OpenFreeMap) e estabelecimentos reais
     // O desenho do mapa fica fora do leitor de tela e do Tab.
     assert.equal(await page.getAttribute('#hero3d canvas', 'aria-hidden'), 'true');
     assert.equal(await page.getAttribute('#hero3d canvas', 'tabindex'), '-1');
+    // os rótulos acendem e apagam enquanto o mapa assenta: espera assentar em vez de medir uma vez só (máquina lenta do GitHub)
+    await page.waitForFunction(() => [...document.querySelectorAll('.h3d-label:not(.on)')].every((e) => e.tabIndex === -1 && e.getAttribute('aria-hidden') === 'true'), null, { timeout: 5000 }).catch(() => {});
     const hiddenFocusable = await page.$$eval('.h3d-label:not(.on)', (els) => els.filter((e) => e.tabIndex !== -1 || e.getAttribute('aria-hidden') !== 'true').length);
     assert.equal(hiddenFocusable, 0, 'rótulo escondido fora do Tab e do leitor de tela');
     const labels = await page.$$eval('.h3d-label', (els) => els.map((e) => e.textContent));
@@ -616,7 +618,7 @@ await scenario('cabeçalho: transparente no topo e com fundo escuro ao rolar den
     await page.evaluate(() => window.scrollTo(0, 160));
     await page.waitForFunction(() => document.body.classList.contains('rolou') && document.body.classList.contains('at-hero'));
     await page.waitForTimeout(450); // transição de 0,35 s
-    assert.match(await fundo(), /^rgba\(5, 22, 30, 0\.8/, `rolando dentro do topo: fundo escuro (${mobile ? 'celular' : 'computador'})`);
+    assert.match(await fundo(), /^rgba\(7, 11, 30, 0\.8/, `rolando dentro do topo: fundo escuro (${mobile ? 'celular' : 'computador'})`);
     await shot(page, `inicio-cabecalho-rolando-${mobile ? 'celular' : 'computador'}`);
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.waitForFunction(() => !document.body.classList.contains('rolou'));
@@ -2441,6 +2443,8 @@ await scenario('links com #: #cidade e #cidades abrem o seletor sem pedir; #loja
     await tela(page, 'lista');
     assert.equal((await contagemGeo(page)).pedidos, 1, '#lojas: pede ao abrir');
     assert.equal(page.url(), BASE, '#lojas: o # sai do endereço');
+    // a página rola 60 ms depois de abrir: espera a rolagem chegar em vez de medir uma vez só (máquina lenta do GitHub)
+    await page.waitForFunction(() => { const t = document.querySelector('#reais').getBoundingClientRect().top; return t > -50 && t < 300; }, null, { timeout: 5000 }).catch(() => {});
     const top = await page.evaluate(() => document.querySelector('#reais').getBoundingClientRect().top);
     assert.ok(top > -50 && top < 300, `#lojas: leva à tela (alto da tela em ${Math.round(top)} px)`);
     assert.deepEqual(errors, []);
@@ -2940,8 +2944,8 @@ await scenario('exame pelo apelido, pela sigla e com uma letra errada: "também 
   const act = await page.getAttribute('#heroQ', 'aria-activedescendant');
   assert.equal(await page.textContent(`#${act} b`), 'Ultrassom');
   const estilo = await page.$eval(`#${act}`, (e) => { const c = getComputedStyle(e); return [c.backgroundColor, c.boxShadow]; });
-  assert.equal(estilo[0], 'rgb(230, 244, 248)');
-  assert.match(estilo[1], /rgb\(11, 114, 144\)/);
+  assert.equal(estilo[0], 'rgb(224, 238, 251)');
+  assert.match(estilo[1], /rgb\(10, 107, 168\)/);
   await Promise.all([page.waitForURL(/perto\.html\?exame=usg$/), page.keyboard.press('Enter')]);
   assert.deepEqual(errors.filter((e) => !/perto/.test(e)), []);
   await context.close();
