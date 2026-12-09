@@ -38,7 +38,7 @@ export const can = (perms, p) => !!perms && Object.prototype.hasOwnProperty.call
 
 // Abas da clínica pelo que a pessoa pode fazer, em ordem fixa (fase 4.2: "Agenda" é a agenda de verdade, para quem vê
 // a agenda, inclusive o profissional; a configuração da 4.1 fica em "Configurar agenda"). A equipe do IMED vê todas.
-export const TAB_LABEL = { pedidos: 'Pedidos', agenda: 'Agenda', config: 'Configurar agenda', dados: 'Dados da clínica', exames: 'Exames e preços', equipe: 'Equipe' };
+export const TAB_LABEL = { pedidos: 'Pedidos', agenda: 'Agenda', config: 'Configurar agenda', dados: 'Dados da clínica', exames: 'Exames e preços', equipe: 'Equipe', integracao: 'Integração' };
 export function clinicTabs(perms, admin = false) {
   const p = admin ? { ...ROLE_PERMS.owner } : perms || {};
   const t = [];
@@ -48,6 +48,7 @@ export function clinicTabs(perms, admin = false) {
   if (can(p, 'clinica.editar')) t.push('dados');
   if (can(p, 'precos.editar')) t.push('exames');
   if (can(p, 'equipe.gerenciar')) t.push('equipe');
+  if (can(p, 'integracao.gerenciar')) t.push('integracao');   // fase 6.1a: só o(a) dono(a) e a equipe do IMED
   return t;
 }
 // Aba aberta ao entrar: a Agenda, se a clínica está com a agenda nova ativa e a pessoa tem a aba; senão, a primeira.
@@ -392,8 +393,103 @@ export const STATUS_TEXT = {
   last_owner: 'A clínica precisa ter pelo menos um(a) dono(a). Faça outra pessoa dona antes.',
   not_open: 'Este convite não está mais aberto.',
   expired: 'Este convite venceu. Peça um novo para a clínica.',
+  // integração com o sistema da clínica (fase 6.1a)
+  limit_reached: 'Esta clínica já tem o máximo de integrações. Encerre uma antes de criar outra.',
+  name_taken: 'Já existe uma integração com este nome. Use outro nome.',
+  revoked: 'Esta integração foi encerrada e não volta. Crie uma nova.',
+  no_rotation: 'Não há troca de chave em andamento.',
+  scope_missing: 'Esta integração não tem a permissão de avisar os horários ocupados. Crie uma integração com essa permissão.',
+  capacity_not_supported: 'Só dá para passar ao sistema da clínica um item que atende uma pessoa por vez.',
 };
 export const statusText = (s, fallback = 'Não foi possível salvar agora. Tente de novo em instantes.') => STATUS_TEXT[s] || fallback;
+
+// ---------- integração com o sistema da clínica (fase 6.1a) ----------
+// O que uma integração pode fazer (as permissões da chave). Só as que a API já atende entram no formulário;
+// "agendamentos:escrever" existe no banco, mas as rotas dela ficam para a fase 6.1b.
+export const INTEG_SCOPES = [
+  ['status:ler', 'Ver se a ligação está funcionando', 'O sistema da clínica pergunta ao IMED se está tudo certo.'],
+  ['disponibilidade:ler', 'Ler os horários livres', 'O sistema da clínica lê os aparelhos, os exames e os horários livres da agenda do IMED.'],
+  ['ocupacao:espelhar', 'Avisar os horários ocupados', 'O sistema da clínica avisa o IMED dos horários que já estão ocupados lá, para o IMED não oferecer esses horários.'],
+  ['bloqueios:escrever', 'Criar e tirar bloqueios', 'O sistema da clínica fecha e reabre períodos da agenda (férias, manutenção, feriado).'],
+];
+const INTEG_SCOPE_EXTRA = { 'agendamentos:escrever': 'Marcar, remarcar e cancelar (em breve)' };
+export const integScopeLabel = (s) => INTEG_SCOPES.find(([id]) => id === s)?.[1] || INTEG_SCOPE_EXTRA[s] || s;
+// As permissões de uma integração numa frase, sempre na ordem do formulário (o banco devolve em ordem alfabética).
+export function integScopesText(scopes) {
+  const ordem = INTEG_SCOPES.map(([id]) => id);
+  const pos = (x) => (ordem.includes(x) ? ordem.indexOf(x) : ordem.length);
+  const lista = (Array.isArray(scopes) ? [...scopes] : []).sort((a, b) => pos(a) - pos(b));
+  return lista.map((x) => integScopeLabel(x).toLowerCase()).join('; ');
+}
+export const INTEG_ENVS = [['producao', 'Uso de verdade'], ['teste', 'Teste']];
+export const integEnvLabel = (e) => INTEG_ENVS.find(([id]) => id === e)?.[1] || e || '';
+// Saúde da ligação em palavras: a situação da integração vem antes (pausada e encerrada não têm "saúde").
+const INTEG_HEALTH = {
+  sem_sinal: ['Sem sinal ainda', '', 'O sistema da clínica ainda não chamou o IMED com esta chave.'],
+  ok: ['Funcionando', 'bd-ok', 'O sistema da clínica falou com o IMED nos últimos minutos.'],
+  atrasada: ['Atrasada', 'bd-warn', 'Faz mais de 5 minutos que o sistema da clínica não fala com o IMED. Vale conferir.'],
+  fora: ['Fora do ar', 'bd-err', 'Faz mais de 15 minutos que o sistema da clínica não fala com o IMED. Os horários de lá podem estar desatualizados aqui.'],
+};
+export function integHealth(i) {
+  if (i?.status === 'revogada') return { text: 'Encerrada', cls: '', help: 'A chave desta integração não vale mais.' };
+  if (i?.status === 'pausada') return { text: 'Pausada', cls: 'bd-warn', help: 'O IMED recusa os pedidos desta integração até você reativar.' };
+  const h = INTEG_HEALTH[i?.health] || INTEG_HEALTH.sem_sinal;
+  return { text: h[0], cls: h[1], help: h[2] };
+}
+// Últimos pedidos do sistema da clínica: a ação e o resultado em palavras (nunca o conteúdo do pedido).
+const INTEG_ACTION = {
+  status: 'Perguntou se está tudo certo', disponibilidade: 'Leu os horários livres', ocupacao: 'Avisou os horários ocupados',
+  bloqueio_criar: 'Criou um bloqueio', bloqueio_remover: 'Tirou um bloqueio',
+};
+export const integActionLabel = (a) => INTEG_ACTION[a] || 'Outro pedido';
+const INTEG_RESULT = {
+  recebido: ['Recebido', ''], aplicado: ['Feito', 'bd-ok'], ignorado_antigo: ['Ignorado: informação antiga', 'bd-warn'],
+  duplicado: ['Repetido: já tinha sido feito', ''], conflito: ['Feito, com conflito para resolver', 'bd-warn'], erro: ['Não foi feito', 'bd-err'],
+};
+export function integResult(status) {
+  const r = INTEG_RESULT[status];
+  return r ? { text: r[0], cls: r[1] } : { text: 'Outro resultado', cls: '' };
+}
+// Motivo de um pedido recusado, em palavras (o banco só guarda um código curto).
+const INTEG_ERROR = {
+  stale_snapshot: 'chegou uma informação mais antiga que a última recebida', not_found: 'o item não existe nesta clínica',
+  invalid: 'algum campo veio fora do formato', invalid_period: 'o período não é válido', has_appointments: 'há pacientes marcados no período',
+  resource_not_external: 'quem manda neste item é o IMED', resource_inactive: 'o item está desligado',
+  capacity_not_supported: 'o item atende mais de uma pessoa por vez', agenda_not_started: 'a agenda da clínica não está ativa',
+  external_id_conflict: 'o mesmo código já foi usado para outro bloqueio', rate_limited: 'muitos pedidos no mesmo minuto',
+};
+export const integErrorText = (code) => (code ? INTEG_ERROR[code] || 'erro inesperado' : '');
+// Total das últimas 24 horas em uma frase; sem nenhum pedido, nada (não se mostra zero inventado).
+export function integDaySummary(ev) {
+  const e = ev && typeof ev === 'object' ? ev : {};
+  const n = (k) => (Number.isInteger(e[k]) && e[k] > 0 ? e[k] : 0);
+  const total = Object.keys(e).reduce((a, k) => a + n(k), 0);
+  if (!total) return '';
+  const partes = [];
+  const ruins = n('erro');
+  const antigos = n('ignorado_antigo');
+  const conf = n('conflito');
+  if (ruins) partes.push(`${ruins} não ${ruins === 1 ? 'foi feito' : 'foram feitos'}`);
+  if (conf) partes.push(`${conf} com conflito`);
+  if (antigos) partes.push(`${antigos} com informação antiga`);
+  return `Últimas 24 horas: ${total} ${total === 1 ? 'pedido' : 'pedidos'}${partes.length ? ` (${partes.join(', ')})` : ''}.`;
+}
+// Conferência do formulário "Nova integração" (o banco confere de novo).
+export function integErrors(name, environment, scopes) {
+  const n = String(name ?? '').trim();
+  const validos = INTEG_SCOPES.map(([id]) => id);
+  const lista = Array.isArray(scopes) ? scopes : [];
+  return {
+    name: n.length < 2 ? 'Dê um nome para reconhecer esta integração (por exemplo, o nome do sistema).' : n.length > 80 ? 'Use um nome de até 80 letras.' : '',
+    environment: INTEG_ENVS.some(([id]) => id === environment) ? '' : 'Escolha para que serve esta chave.',
+    scopes: !lista.length ? 'Marque pelo menos uma coisa que o sistema da clínica pode fazer.' : lista.every((x) => validos.includes(x)) ? '' : 'Alguma permissão não é válida.',
+  };
+}
+// A chave só começa a ser mostrada: o resto nunca fica no banco (só o prefixo de 8 letras).
+export const integKeyHint = (i) => (i?.key_prefix ? `imed_${i.environment === 'producao' ? 'prod' : 'teste'}_${i.key_prefix}_…` : '');
+// Quem manda no horário de um item: o IMED ou o sistema da clínica (uma integração ativa com a permissão certa).
+export const integCanMirror = (i) => !!i && i.status !== 'revogada' && Array.isArray(i.scopes) && i.scopes.includes('ocupacao:espelhar');
+
 export const affectsText = (items) => {
   const n = Array.isArray(items) ? items.length : 0;
   return n === 1 ? '1 agendamento futuro deixaria de caber nesta mudança.' : `${n} agendamentos futuros deixariam de caber nesta mudança.`;

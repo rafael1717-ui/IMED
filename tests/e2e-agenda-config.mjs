@@ -44,6 +44,13 @@ const UNIT_SET = { step_min: 5, min_notice_min: 120, max_advance_days: 90, hold_
   checkin_before_min: 120, no_show_after_min: 15, patient_gap_min: 0, closes_on_holidays: true, payment_mode: 'no_local' };
 
 const clone = (x) => JSON.parse(JSON.stringify(x));
+// Integração (6.1a): o segredo de mentira das chaves simuladas (64 letras) e os itens da clínica.
+const SEGREDO = 'ab'.repeat(32);
+const R1 = 'rrrrrrrr-0000-4000-8000-0000000000a1';
+const R2 = 'rrrrrrrr-0000-4000-8000-0000000000a2';
+const INTEG = () => ({ list: [], events: [], converted: 0, resources: [
+  { id: R1, name: 'Ressonância 1', kind: 'equipamento', capacity: 1, active: true, authority: 'imed', integration_id: null },
+  { id: R2, name: 'Sala de coleta', kind: 'sala', capacity: 3, active: true, authority: 'imed', integration_id: null }] });
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'apikey, authorization, content-type, prefer, x-client-info', 'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS' };
 const json = (route, body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body), headers: CORS });
 let seq = 0;
@@ -62,8 +69,8 @@ function filt(rows, q) {
 }
 
 // role: papel da pessoa logada na clínica (null = sem vínculo). admin: equipe do IMED.
-async function newPage(browser, { mobile = false, width = 1024, role = 'owner', admin = false, email = 'dona@exemplo.test', db: o = {}, theme = null } = {}) {
-  const context = await browser.newContext({ viewport: mobile ? { width: 390, height: 844 } : { width, height: 900 }, deviceScaleFactor: 1, isMobile: mobile, hasTouch: mobile,
+async function newPage(browser, { mobile = false, width = 1024, mobileWidth = 390, role = 'owner', admin = false, email = 'dona@exemplo.test', db: o = {}, theme = null } = {}) {
+  const context = await browser.newContext({ viewport: mobile ? { width: mobileWidth, height: 844 } : { width, height: 900 }, deviceScaleFactor: 1, isMobile: mobile, hasTouch: mobile,
     locale: 'pt-BR', timezoneId: 'America/Sao_Paulo', serviceWorkers: 'block', colorScheme: theme === 'dark' ? 'dark' : 'light' });
   await context.clock.setFixedTime(new Date(NOW));
   const db = {
@@ -175,6 +182,45 @@ async function newPage(browser, { mobile = false, width = 1024, role = 'owner', 
       }
       case 'rpc/agenda_member_remove': db.members = db.members.filter((x) => x.user_id !== body.p_user); return json(route, { status: 'ok' });
       case 'rpc/add_my_block': db.blocks.push({ id: nid('bbbbbbbb'), clinic_id: C1, starts_at: body.p_starts, ends_at: body.p_ends, reason: body.p_reason }); return json(route, 'ok');
+      // ---- integração com o sistema da clínica (fase 6.1a). Sem db.integ o banco "ainda não tem" as funções (404). ----
+      case 'rpc/agenda_integration_list': case 'rpc/agenda_integration_create': case 'rpc/agenda_integration_rotate':
+      case 'rpc/agenda_integration_rotate_finish': case 'rpc/agenda_integration_set_status': case 'rpc/agenda_resource_authority_set': {
+        const g = db.integ;
+        if (!g) return json(route, { message: `não simulado: ${rest}` }, 404);
+        if (!(db.admin || 'integracao.gerenciar' in perms())) return json(route, { status: 'forbidden' });
+        const achar = (id) => g.list.find((x) => x.id === id);
+        // chave de mentira, montada aqui (nunca escrita inteira no arquivo); o "banco" guarda só o prefixo
+        const nova = (amb) => { const prefix = (0x0a1b2c00 + ++seq).toString(16).padStart(8, '0'); return { prefix, key: `imed_${amb === 'producao' ? 'prod' : 'teste'}_${prefix}_${SEGREDO}` }; };
+        if (fn === 'agenda_integration_list') return json(route, { status: 'ok', max: 5, integrations: g.list, resources: g.resources, events: g.events });
+        if (fn === 'agenda_integration_create') {
+          if (g.list.some((x) => x.status !== 'revogada' && x.name.toLowerCase() === body.p_name.toLowerCase())) return json(route, { status: 'name_taken' });
+          const k = nova(body.p_environment);
+          const i = { id: nid('iiiiiiii'), name: body.p_name, environment: body.p_environment, scopes: [...body.p_scopes].sort(), status: 'ativa', key_prefix: k.prefix, key2_prefix: null,
+            health: 'sem_sinal', last_ok_at: null, last_seen_at: null, last_error_at: null, last_error_code: null, created_at: NOW, revoked_at: null, events_24h: {} };
+          g.list.push(i);
+          return json(route, { status: 'ok', id: i.id, key_prefix: k.prefix, key: k.key });
+        }
+        if (fn === 'agenda_resource_authority_set') {
+          const r = g.resources.find((x) => x.id === body.p_resource);
+          if (!r) return json(route, { status: 'not_found' });
+          const antes = r.integration_id;
+          r.integration_id = body.p_integration; r.authority = body.p_integration ? 'externa' : 'imed';
+          return json(route, { status: 'ok', changed: antes !== body.p_integration, converted: body.p_integration ? 0 : g.converted ?? 0, authority: r.authority });
+        }
+        const i = achar(body.p_integration);
+        if (!i) return json(route, { status: 'not_found' });
+        if (i.status === 'revogada') return json(route, { status: 'revoked' });
+        if (fn === 'agenda_integration_rotate') { const k = nova(i.environment); i.key2_prefix = k.prefix; return json(route, { status: 'ok', id: i.id, key_prefix: k.prefix, key: k.key }); }
+        if (fn === 'agenda_integration_rotate_finish') {
+          if (!i.key2_prefix) return json(route, { status: 'no_rotation' });
+          i.key_prefix = i.key2_prefix; i.key2_prefix = null;
+          return json(route, { status: 'ok', id: i.id, key_prefix: i.key_prefix });
+        }
+        const mudou = i.status !== body.p_status;
+        i.status = body.p_status;
+        if (body.p_status === 'revogada') { i.revoked_at = NOW; i.key2_prefix = null; }
+        return json(route, { status: 'ok', id: i.id, changed: mudou });
+      }
       default: return json(route, { message: `não simulado: ${rest}` }, 404);
     }
   });
@@ -211,7 +257,7 @@ await scenario('computador (1024 px): configuração rápida pelo teclado, com e
   const { page, log, errors, context, db } = await newPage(browser);
   await page.goto(`${BASE}painel.html`);
   await page.waitForSelector('#tab-pedidos');
-  assert.equal(await page.$$eval('[role=tab]', (t) => t.map((x) => x.textContent).join('|')), 'Pedidos|Agenda|Configurar agenda|Dados da clínica|Exames e preços|Equipe');
+  assert.equal(await page.$$eval('[role=tab]', (t) => t.map((x) => x.textContent).join('|')), 'Pedidos|Agenda|Configurar agenda|Dados da clínica|Exames e preços|Equipe|Integração');
   assert.match(await page.textContent('#clinicTitle + p'), /Seu papel: Dono\(a\)/);
   assert.equal(calls(log, 'agenda_me').length, 1, 'quem sou vem de agenda_me');
   assert.equal(log.filter((e) => e.path === 'clinic_members').length, 0, 'sem ler clinic_members de todo mundo');
@@ -426,7 +472,10 @@ await scenario('equipe: convidar, trocar papel, último dono protegido, tirar co
   await page.goto(`${BASE}painel.html`);
   await page.waitForSelector('#tab-equipe');
   await page.focus('#tab-pedidos');
+  // (fase 6.1a: a última aba do(a) dono(a) é a Integração; a Equipe fica uma antes)
   await page.keyboard.press('End');
+  assert.equal(await focusId(page), 'tab-integracao');
+  await page.keyboard.press('ArrowLeft');
   assert.equal(await focusId(page), 'tab-equipe');
   await page.waitForSelector('#tmMembers');
   assert.equal(await page.isDisabled(`#tmRole-${USER}`), true, 'a única dona não muda de papel');
@@ -472,6 +521,7 @@ await scenario('gestor não dá papel de dono; recepção sem "Configurar agenda
   await page.click('#tab-equipe');
   await page.waitForSelector('#invRole');
   assert.deepEqual(await page.$$eval('#invRole option', (o) => o.map((x) => x.value)), ['', 'manager', 'reception', 'professional', 'finance']);
+  assert.equal(await page.$$eval('[role=tab]', (t) => t.map((x) => x.textContent).join('|')), 'Pedidos|Agenda|Configurar agenda|Dados da clínica|Exames e preços|Equipe', 'o gestor não vê a Integração');
   assert.deepEqual(errors, []);
   await context.close();
   ({ page, log, errors, context } = await newPage(browser, { role: 'reception' }));
@@ -507,6 +557,210 @@ await scenario('convite para quem ainda não é da equipe: aceitar abre a clíni
   assert.deepEqual(calls(log, 'agenda_invite_accept')[0].body, { p_id: 'invinvin-0000-4000-8000-000000000009' });
   assert.equal(await page.locator('#myInvites').count(), 0);
   assert.match(await page.textContent('#clinicTitle + p'), /Seu papel: Recepção/);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+await scenario('integração (6.1a): criar, chave mostrada uma vez só, quem manda em cada horário, pausar, trocar a chave e encerrar', async () => {
+  const { page, log, errors, context, db } = await newPage(browser, { db: { integ: INTEG() } });
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.goto(`${BASE}painel.html`);
+  await page.click('#tab-integracao');
+  await page.waitForSelector('#igForm');
+  assert.equal(await page.getAttribute('#panel', 'aria-labelledby'), 'tab-integracao');
+  assert.deepEqual(calls(log, 'agenda_integration_list')[0].body, { p_clinic: C1 });
+  assert.match(await page.textContent('#igNone'), /Nenhuma integração criada/);
+  assert.match(await page.textContent('#igNoEvents'), /ainda não fez nenhum pedido/);
+  assert.match(await page.textContent('#panel'), /Nenhum dado de paciente passa por esta ligação/);
+  assert.equal(await page.locator('#igKeyBox').count(), 0);
+  // só as 4 permissões que a API já atende; cada uma com a explicação
+  assert.deepEqual(await page.$$eval('input[name="igScope"]', (x) => x.map((i) => i.value)), ['status:ler', 'disponibilidade:ler', 'ocupacao:espelhar', 'bloqueios:escrever']);
+  assert.equal(await page.locator('.ig-scopes small').count(), 4);
+  // erros do formulário: nome, para que serve, permissões
+  await page.click('#igSave');
+  assert.match(await page.textContent('#igNameErr'), /Dê um nome/);
+  assert.match(await page.textContent('#igEnvErr'), /Escolha/);
+  assert.equal(await focusId(page), 'igName');
+  assert.equal(calls(log, 'agenda_integration_create').length, 0);
+  await page.fill('#igName', 'Sistema da Clínica Teste');
+  await page.selectOption('#igEnv', 'teste');
+  await page.click('#igSave');
+  assert.match(await page.textContent('#igScopesErr'), /Marque pelo menos uma/);
+  assert.equal(calls(log, 'agenda_integration_create').length, 0);
+  await page.check('input[name="igScope"][value="status:ler"]');
+  await page.check('input[name="igScope"][value="ocupacao:espelhar"]');
+  await page.click('#igSave');
+  // a chave aparece uma vez, com o aviso, e o foco vai para ela
+  await page.waitForSelector('#igKeyBox');
+  assert.deepEqual(calls(log, 'agenda_integration_create')[0].body, { p_clinic: C1, p_name: 'Sistema da Clínica Teste', p_environment: 'teste', p_scopes: ['status:ler', 'ocupacao:espelhar'] });
+  const chave = await page.inputValue('#igKey');
+  assert.match(chave, /^imed_teste_[0-9a-f]{8}_[0-9a-f]{64}$/);
+  assert.equal(await page.getAttribute('#igKey', 'readonly'), '');
+  assert.match(await page.textContent('#igKeyBox'), /Ela aparece só desta vez/);
+  assert.match(await page.textContent('#igKeyBox'), /o IMED não guarda a chave/);
+  assert.equal(await focusId(page), 'igKeyT');
+  assert.match(await page.textContent('#igMsg'), /Integração “Sistema da Clínica Teste” criada/);
+  await page.click('#igCopy');
+  await page.waitForFunction(() => /Chave copiada/.test(document.querySelector('#igCopyMsg')?.textContent || ''));
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), chave);
+  // a chave não fica guardada no aparelho nem vai para o endereço
+  assert.equal(await page.evaluate((seg) => (JSON.stringify(localStorage) + JSON.stringify(sessionStorage) + location.href).includes(seg), SEGREDO), false);
+  // a lista mostra a saúde, o tipo e só o COMEÇO da chave
+  const id = db.integ.list[0].id;
+  const item = () => page.textContent(`#ig-${id}`);
+  assert.match(await item(), /Sem sinal ainda/);
+  assert.match(await item(), /Teste/);
+  assert.match(await item(), /Pode: ver se a ligação está funcionando; avisar os horários ocupados\./);
+  assert.match(await item(), new RegExp(`Chave: imed_teste_${db.integ.list[0].key_prefix}_…`));
+  assert.equal((await item()).includes(SEGREDO), false);
+  await noOverflow(page);
+  await shot(page, 'ac-20-integracao-chave');
+  // recarregar: a chave não aparece mais em lugar nenhum
+  await page.reload();
+  await page.click('#tab-integracao');
+  await page.waitForSelector('#igList');
+  assert.equal(await page.locator('#igKeyBox').count(), 0, 'depois de recarregar a chave não é mostrada');
+  assert.equal((await page.content()).includes(SEGREDO), false);
+  assert.match(await item(), /Sem sinal ainda/);
+
+  // quem manda em cada horário: o item de 1 pessoa por vez tem a escolha; o de várias fica com o IMED
+  assert.deepEqual(await page.$$eval(`#igAuth-${R1} option`, (o) => o.map((x) => x.textContent)), ['O IMED', 'Sistema da clínica: Sistema da Clínica Teste']);
+  assert.equal(await page.locator(`#igAuth-${R2}`).count(), 0);
+  assert.match(await page.textContent(`#igr-${R2}`), /Atende mais de uma pessoa por vez: fica com o IMED/);
+  // com paciente marcado pelo IMED, o banco recusa e a tela diz quantos (número do banco)
+  db.once.agenda_resource_authority_set = { status: 'has_appointments', count: 2 };
+  await page.selectOption(`#igAuth-${R1}`, id);
+  await page.click(`[data-auth-save="${R1}"]`);
+  await page.waitForSelector('#igMsg .cl-note.err');
+  assert.match(await page.textContent('#igMsg'), /Há 2 agendamentos futuros do IMED em “Ressonância 1”/);
+  await page.click(`[data-auth-save="${R1}"]`);
+  await page.waitForFunction(() => /Agora quem manda/.test(document.querySelector('#igMsg')?.textContent || ''));
+  assert.deepEqual(calls(log, 'agenda_resource_authority_set').at(-1).body, { p_resource: R1, p_integration: id });
+  assert.match(await page.textContent('#igMsg'), /é o sistema da clínica \(Sistema da Clínica Teste\)/);
+  assert.match(await page.textContent(`#igr-${R1}`), /Hoje quem manda: o sistema da clínica \(Sistema da Clínica Teste\)/);
+  assert.equal(await page.evaluate(() => document.activeElement?.dataset.authSave), R1, 'o foco volta para o botão do item');
+
+  // pausar e reativar
+  await page.click(`[data-ig-status="${id}"]`);
+  await page.waitForFunction(() => /está pausada/.test(document.querySelector('#igMsg')?.textContent || ''));
+  assert.deepEqual(calls(log, 'agenda_integration_set_status').at(-1).body, { p_integration: id, p_status: 'pausada' });
+  assert.match(await item(), /Pausada/);
+  assert.match(await page.textContent(`[data-ig-status="${id}"]`), /^Reativar/);
+  await page.click(`[data-ig-status="${id}"]`);
+  await page.waitForFunction(() => /voltou a funcionar/.test(document.querySelector('#igMsg')?.textContent || ''));
+  assert.deepEqual(calls(log, 'agenda_integration_set_status').at(-1).body, { p_integration: id, p_status: 'ativa' });
+
+  // trocar a chave sem parada: chave nova uma vez; a antiga vale até concluir (com confirmação)
+  await page.click(`[data-ig-rotate="${id}"]`);
+  await page.waitForSelector('#igKeyBox');
+  const chave2 = await page.inputValue('#igKey');
+  assert.match(chave2, /^imed_teste_[0-9a-f]{8}_[0-9a-f]{64}$/);
+  assert.notEqual(chave2.slice(0, 19), chave.slice(0, 19), 'prefixo novo');
+  assert.match(await page.textContent('#igKeyT'), /Chave nova de “Sistema da Clínica Teste”/);
+  assert.match(await page.textContent('#igKeyBox'), /A chave antiga continua valendo até você apertar “Concluir a troca”/);
+  assert.match(await item(), /troca em andamento/);
+  assert.equal(await page.locator(`[data-ig-rotate="${id}"]`).count(), 0);
+  await page.click(`[data-ig-finish="${id}"]`);
+  assert.match(await page.textContent('#igConfirm'), /A chave antiga de “Sistema da Clínica Teste” para de valer agora/);
+  assert.equal(calls(log, 'agenda_integration_rotate_finish').length, 0, 'só depois de confirmar');
+  await page.click(`[data-ig-yes="${id}"]`);
+  await page.waitForFunction(() => /Troca concluída/.test(document.querySelector('#igMsg')?.textContent || ''));
+  assert.deepEqual(calls(log, 'agenda_integration_rotate_finish')[0].body, { p_integration: id });
+  assert.equal(await page.locator('#igKeyBox').count(), 0, 'concluída a troca, a chave sai da tela');
+  assert.equal((await item()).includes('troca em andamento'), false);
+
+  // últimos pedidos: data, ação e resultado em palavras (e o motivo do recusado); nada do conteúdo
+  db.integ.events = [
+    { at: '2026-11-04T12:59:00Z', integration_id: id, direction: 'entrada', action: 'ocupacao', status: 'aplicado', error_code: null },
+    { at: '2026-11-04T12:58:00Z', integration_id: id, direction: 'entrada', action: 'ocupacao', status: 'ignorado_antigo', error_code: 'stale_snapshot' },
+    { at: '2026-11-04T12:57:00Z', integration_id: id, direction: 'entrada', action: 'bloqueio_criar', status: 'erro', error_code: 'has_appointments' }];
+  Object.assign(db.integ.list[0], { health: 'ok', last_ok_at: '2026-11-04T12:59:00Z', last_seen_at: '2026-11-04T12:59:00Z', last_error_at: '2026-11-04T12:58:00Z', last_error_code: 'stale_snapshot', events_24h: { aplicado: 1, ignorado_antigo: 1, erro: 1 } });
+  await page.click('#igReload');
+  await page.waitForSelector('#igEvents');
+  assert.deepEqual(await page.$$eval('#igEvents thead th', (t) => t.map((x) => x.textContent)), ['Quando', 'O que o sistema fez', 'Resultado']);
+  const linhas = await page.$$eval('#igEvents tbody tr', (t) => t.map((x) => x.textContent.replace(/\s+/g, ' ').trim()));
+  assert.equal(linhas.length, 3);
+  assert.match(linhas[0], /Avisou os horários ocupados ?Sistema da Clínica Teste ?Feito/);
+  assert.match(linhas[1], /Ignorado: informação antiga ?chegou uma informação mais antiga que a última recebida/);
+  assert.match(linhas[2], /Criou um bloqueio ?Sistema da Clínica Teste ?Não foi feito ?há pacientes marcados no período/);
+  assert.match(await item(), /Funcionando/);
+  assert.match(await item(), /Último pedido recusado: .*\(chegou uma informação mais antiga que a última recebida\)/);
+  assert.match(await item(), /Últimas 24 horas: 3 pedidos \(1 não foi feito, 1 com informação antiga\)\./);
+  await noOverflow(page);
+  await shot(page, 'ac-21-integracao-pedidos');
+
+  // encerrar: confirmação; "Não" devolve o foco; "Sim" encerra e avisa do item que ficou com o sistema
+  await page.click(`[data-ig-revoke="${id}"]`);
+  assert.match(await page.textContent('#igConfirm'), /Encerrar não tem volta/);
+  assert.equal(await page.evaluate(() => document.activeElement?.dataset.igYes), id);
+  await page.click(`[data-ig-no="${id}"]`);
+  assert.equal(await page.evaluate(() => document.activeElement?.dataset.igRevoke), id);
+  assert.equal(await page.locator('#igConfirm').count(), 0);
+  assert.equal(calls(log, 'agenda_integration_set_status').length, 2, 'nada foi encerrado ainda');
+  await page.click(`[data-ig-revoke="${id}"]`);
+  await page.click(`[data-ig-yes="${id}"]`);
+  await page.waitForFunction(() => /foi encerrada/.test(document.querySelector('#igMsg')?.textContent || ''));
+  assert.deepEqual(calls(log, 'agenda_integration_set_status').at(-1).body, { p_integration: id, p_status: 'revogada' });
+  assert.match(await item(), /Encerrada/);
+  assert.equal(await page.locator(`#ig-${id} button`).count(), 0, 'integração encerrada não tem botão');
+  assert.match(await page.textContent(`#igr-${R1}`), /A integração deste item foi encerrada.*Devolva o item ao IMED/);
+  // devolver o item ao IMED: os horários que vieram de lá continuam ocupados (o número vem do banco)
+  db.integ.converted = 2;
+  await page.selectOption(`#igAuth-${R1}`, '');
+  await page.click(`[data-auth-save="${R1}"]`);
+  await page.waitForFunction(() => /é o IMED/.test(document.querySelector('#igMsg')?.textContent || ''));
+  assert.deepEqual(calls(log, 'agenda_resource_authority_set').at(-1).body, { p_resource: R1, p_integration: null });
+  assert.match(await page.textContent('#igMsg'), /2 horários que vieram do sistema da clínica continuam ocupados na agenda, como “só ocupar”/);
+  assert.deepEqual(await page.$$eval(`#igAuth-${R1} option`, (o) => o.map((x) => x.textContent)), ['O IMED'], 'integração encerrada não é mais oferecida');
+  assert.equal((await page.content()).includes(SEGREDO), false);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+await scenario('integração: banco sem as funções → "Em breve", sem formulário; nome repetido; celular de 360 px sem rolagem lateral', async () => {
+  // o banco ainda não tem a 6.1a: aviso calmo, nenhum botão que não funciona, nenhum erro na página
+  let { page, log, errors, context, db } = await newPage(browser);
+  await page.goto(`${BASE}painel.html`);
+  await page.click('#tab-integracao');
+  await page.waitForSelector('#igSoon');
+  assert.match(await page.textContent('#igSoon'), /Em breve\. A ligação com o sistema da clínica ainda não está disponível/);
+  assert.equal(await page.locator('#igForm, #igList, #igRes, #panel button').count(), 0);
+  assert.equal(calls(log, 'agenda_integration_list').length, 1);
+  assert.deepEqual(errors, []);
+  await context.close();
+  // celular de 360 px: lista, chave na tela, itens e pedidos sem rolagem lateral; nome repetido recusado com texto simples
+  ({ page, log, errors, context, db } = await newPage(browser, { mobile: true, mobileWidth: 360, db: { integ: INTEG() } }));
+  await page.goto(`${BASE}painel.html`);
+  await page.click('#tab-integracao');
+  await page.waitForSelector('#igForm');
+  await noOverflow(page);
+  await page.fill('#igName', 'Sistema com um nome bem comprido para testar a quebra de linha no celular');
+  await page.selectOption('#igEnv', 'producao');
+  for (const v of ['status:ler', 'disponibilidade:ler', 'ocupacao:espelhar', 'bloqueios:escrever']) await page.check(`input[name="igScope"][value="${v}"]`);
+  await page.click('#igSave');
+  await page.waitForSelector('#igKeyBox');
+  assert.match(await page.inputValue('#igKey'), /^imed_prod_[0-9a-f]{8}_[0-9a-f]{64}$/);
+  const id = db.integ.list[0].id;
+  db.integ.events = [{ at: '2026-11-04T12:59:00Z', integration_id: id, direction: 'entrada', action: 'bloqueio_remover', status: 'erro', error_code: 'not_found' }];
+  db.integ.resources[0] = { ...db.integ.resources[0], authority: 'externa', integration_id: id };
+  await page.click('#igReload');
+  await page.waitForSelector('#igEvents');
+  assert.equal(await page.locator('#igKeyBox').count(), 1, 'atualizar a lista não tira a chave da tela');
+  await noOverflow(page);
+  await shot(page, 'ac-22-integracao-celular');
+  await page.click('#igKeyDone');
+  assert.equal(await page.locator('#igKeyBox').count(), 0);
+  assert.equal(await focusId(page), 'igTitle');
+  assert.match(await page.textContent('#igMsg'), /A chave saiu da tela/);
+  await page.fill('#igName', 'sistema COM um nome bem comprido para testar a quebra de linha no celular');
+  await page.selectOption('#igEnv', 'teste');
+  await page.check('input[name="igScope"][value="status:ler"]');
+  await page.click('#igSave');
+  await page.waitForSelector('#igFormMsg .cl-note.err');
+  assert.match(await page.textContent('#igFormMsg'), /Já existe uma integração com este nome/);
+  assert.equal(await page.textContent('#igSave'), 'Criar integração');
+  await page.click(`[data-ig-revoke="${id}"]`);
+  await noOverflow(page);
   assert.deepEqual(errors, []);
   await context.close();
 });

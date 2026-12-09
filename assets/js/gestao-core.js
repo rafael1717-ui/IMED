@@ -880,6 +880,10 @@ const CE_ACAO = {
   imed_staff_insert: 'Deu um papel da equipe do IMED', imed_staff_update: 'Mudou um papel da equipe do IMED (dar de novo ou tirar)', imed_staff_delete: 'Conta da equipe do IMED apagada',
   role_permissions_insert: 'Acrescentou uma permissão a um papel', role_permissions_update: 'Mudou uma permissão de um papel', role_permissions_delete: 'Tirou uma permissão de um papel',
   'parametro.definir': 'Mudou um parâmetro global', 'parametro.padrao': 'Voltou um parâmetro global ao padrão',
+  // integração com o sistema da clínica (fase 6.1a)
+  'integracao.criar': 'Criou uma integração', 'integracao.chave_nova': 'Criou uma chave nova da integração', 'integracao.chave_troca': 'Concluiu a troca da chave da integração',
+  'integracao.status': 'Pausou, reativou ou encerrou uma integração', 'recurso.autoridade': 'Mudou quem manda no horário de um aparelho, sala ou profissional',
+  'ocupacao.espelhar': 'O sistema da clínica avisou os horários ocupados',
   // correções feitas direto no banco pela equipe técnica (sempre com um código de motivo)
   pedido_criado_sql: 'Criou um agendamento direto no banco', pedido_alterado_sql: 'Mudou um agendamento direto no banco', pedido_apagado_sql: 'Apagou um agendamento direto no banco',
   clinica_criada_sql: 'Criou uma clínica direto no banco', clinica_agenda_sql: 'Mudou fuso, modalidade ou venda online direto no banco',
@@ -887,7 +891,7 @@ const CE_ACAO = {
   appointment_items_insert: 'Incluiu um exame de agendamento direto no banco', appointment_items_update: 'Mudou um exame de agendamento direto no banco', appointment_items_delete: 'Apagou um exame de agendamento direto no banco',
 };
 const CE_OBJETO = {
-  clinic: 'Clínica', clinic_block: 'Bloqueio', busy_mark: 'Horário ocupado', holiday: 'Feriado', conflict: 'Conflito', member_invite: 'Convite',
+  clinic: 'Clínica', integration: 'Integração', clinic_block: 'Bloqueio', busy_mark: 'Horário ocupado', holiday: 'Feriado', conflict: 'Conflito', member_invite: 'Convite',
   clinic_member: 'Equipe da clínica', resource: 'Aparelho, sala ou profissional', procedure: 'Exame', setting: 'Parâmetro global',
   imed_staff: 'Equipe do IMED', role_permissions: 'Permissões dos papéis', appointment_request: 'Agendamento', appointment_item: 'Agendamento', appointment_items: 'Exame de um agendamento', occupancy: 'Ocupação', unit_settings: 'Unidade',
 };
