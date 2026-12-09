@@ -94,6 +94,11 @@ verify_jwt = false
 [functions.link-admin]
 verify_jwt = false
 
+# agenda-api (iMed Agenda, fase 6.1a): quem chama é o sistema da clínica, com a chave da integração (não é um token
+# do Supabase); a função confere a chave, a assinatura e a permissão no código e no banco (agenda_api_call).
+[functions.agenda-api]
+verify_jwt = false
+
 # Funções que ainda não existem: nascem nas fases do iMed Agenda (memory/projects/imed-agenda-arquitetura.md,
 # §13). Já ficam declaradas com verify_jwt = false (cada uma confere quem chama por conta própria), mas DESLIGADAS
 # (enabled = false) enquanto a pasta supabase/functions/<nome> não existir: assim o Edge Runtime local não procura
@@ -108,9 +113,5 @@ enabled = false
 verify_jwt = false
 
 [functions.pagamentos-webhook]   # fase 5.4 (só depois da decisão sobre pagamento online)
-enabled = false
-verify_jwt = false
-
-[functions.agenda-api]        # fase 6.1 (integração com o sistema da clínica)
 enabled = false
 verify_jwt = false
