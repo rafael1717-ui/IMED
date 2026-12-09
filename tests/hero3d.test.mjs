@@ -81,12 +81,12 @@ test('sombras longas: só prédios altos, do lado oposto ao sol, do tamanho da a
   assert.ok(poucos.every((x) => x.geometry.coordinates.flatMap(([a]) => a).every(([, y]) => Math.abs(y - PAULISTA.lat) < .006)), 'os mais perto do ponto');
 });
 
-test('página: CSP abre só o OpenFreeMap no connect-src, biblioteca do próprio site, créditos do mapa', () => {
+test('página: CSP abre só o OpenFreeMap e a busca reserva (Nominatim) no connect-src, biblioteca do próprio site, créditos do mapa', () => {
   const html = read('index.html');
   const csp = html.match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)">/)[1];
   assert.match(csp, /script-src 'self';/, 'scripts só do próprio site');
   assert.ok(!/unsafe-eval/.test(csp), "sem 'unsafe-eval'");
-  assert.match(csp, /connect-src 'self' https:\/\/pyoqiecupxhdzigjudyd\.supabase\.co https:\/\/tiles\.openfreemap\.org;/);
+  assert.match(csp, /connect-src 'self' https:\/\/pyoqiecupxhdzigjudyd\.supabase\.co https:\/\/tiles\.openfreemap\.org https:\/\/nominatim\.openstreetmap\.org;/);
   assert.ok(!/worker-src/.test(csp), "o trabalhador do mapa é do próprio site: vale o script-src 'self' (sem blob:)");
   // Créditos: OpenStreetMap (link da página de direitos), OpenMapTiles e OpenFreeMap.
   const cred = html.match(/<p class="h3d-attrib" id="heroAttrib" hidden>([\s\S]*?)<\/p>/)[1];

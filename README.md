@@ -12,7 +12,7 @@ Marketplace de saúde: clínicas de imagem, laboratórios e centros de diagnóst
 | Servidor da busca | Supabase Edge Function `clinicas-proximas` (Deno) | `supabase/functions/clinicas-proximas` |
 | Clínicas reais (cadastro oficial) | CNES do Ministério da Saúde, importado por cidade pela Edge Function `importar-clinicas` | `supabase/functions/importar-clinicas` |
 | Estabelecimentos do mapa | CNES no banco; Google Places API (New), se a chave estiver no servidor; OpenStreetMap (Overpass) enquanto a cidade ainda não foi importada | — |
-| CEP, cidade e endereço | ViaCEP e BrasilAPI (CEP) + Google Geocoding ou Photon (OpenStreetMap) | — |
+| CEP, cidade e endereço | ViaCEP e BrasilAPI (CEP) + Google Geocoding ou Photon (OpenStreetMap). Se o serviço de mapas do servidor não responder, o site usa a reserva (`assets/js/geo-reserva.js`): cidade já importada pelo banco do IMED, o resto pelo Nominatim (OpenStreetMap) chamado pelo navegador | — |
 
 Páginas principais:
 

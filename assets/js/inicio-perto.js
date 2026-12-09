@@ -60,7 +60,7 @@ const ESQUELETO = LINHA_ESPERA(false).repeat(LISTA_CELULAR) + LINHA_ESPERA(true)
 // Atalhos no cartão dos estados (o seletor mostra N_ATALHOS).
 const ATALHOS_CARTAO = 8;
 
-// ctx (do inicio.js): rpc(fn, args, {signal}), geocode(q), toast(texto, {falar}), openSheet(html, cls, rótulo,
+// ctx (do inicio.js): rpc(fn, args, {signal}), geocode(q, cidade), toast(texto, {falar}), openSheet(html, cls, rótulo,
 // {foco, aoFechar}), closeSheet(), head(título), focar(el) (foco à vista, rolando só o necessário), loadLeaflet(),
 // loadCities(deNovo), mapa (tiles), economia (economia de dados ou 2G), reduzir ("reduzir movimento") e
 // aoMudarOrigem() (o topo, o 3D e a fonte acompanham).
@@ -1099,7 +1099,7 @@ export function iniciarPerto(ctx) {
     if (salvo) { aplicarCidade({ ...salvo, ibge: ibge ?? salvo.ibge }); return; }
     ui.procurando(r.name);
     try {
-      const g = await ctx.geocode(`${r.name}, ${r.uf}`);
+      const g = await ctx.geocode(`${r.name}, ${r.uf}`, ibge ? { ibge, name: String(r.name), uf: String(r.uf) } : null);
       if (minha !== escolhaSeq) { ui.fim?.(); return; } // outra cidade foi escolhida (ou o seletor fechou) enquanto procurava
       const c = cidadeGuardada({ ibge, name: String(r.name), uf: String(r.uf), lat: round3(g.lat), lng: round3(g.lng) });
       if (!c) throw new Error('centro');
