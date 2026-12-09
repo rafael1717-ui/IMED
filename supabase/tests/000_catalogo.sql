@@ -233,6 +233,15 @@ insert into esperado_acl (fn, acl) values
     ('agenda_central_staff_grant(text, text)', 'authenticated'),
     ('agenda_central_staff_revoke(uuid, text)', 'authenticated'),
     ('agenda_central_version()', 'authenticated'),
+    -- 6.1a: integração com o sistema da clínica. A porta da API é só do servidor ('' para anon e authenticated); o
+    -- painel é só de quem está logado (cada função confere "integracao.gerenciar" por dentro)
+    ('agenda_api_call(text, text, text, jsonb, text)', ''),
+    ('agenda_integration_create(uuid, text, text, text[])', 'authenticated'),
+    ('agenda_integration_list(uuid)', 'authenticated'),
+    ('agenda_integration_rotate(uuid)', 'authenticated'),
+    ('agenda_integration_rotate_finish(uuid)', 'authenticated'),
+    ('agenda_integration_set_status(uuid, text)', 'authenticated'),
+    ('agenda_resource_authority_set(uuid, uuid)', 'authenticated'),
     ('admin_cobranca_salvar(jsonb)', 'authenticated'),
     ('admin_cobranca_status(uuid, text, text)', 'authenticated'),
     ('admin_gestao(integer)', 'authenticated'),
