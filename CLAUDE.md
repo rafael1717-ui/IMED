@@ -129,9 +129,19 @@ Dr. Rafael Pereira Barreto Silva, médico, **CRM-SP 266930**, dono e responsáve
   `assets/css/visual.css` (seções 10 a 17). Regras novas que os testes cobraram: todo degradê com **cor sólida por
   baixo** (`background-color` + `background-image`; há teste que mede só a cor de fundo) e texto branco a 90% só sobre
   degradê mais fechado; sw `imed-v43`.
+- 09/12 (no ar): **busca por cidade, bairro e endereço voltou a funcionar** — o serviço público de mapas das funções
+  (Photon) passou a recusar o servidor e a busca por texto e a escolha de cidade davam erro. Agora, quando o servidor
+  não consegue, o próprio site resolve (`assets/js/geo-reserva.js`): cidade já importada pelo banco do IMED; o resto
+  pelo Nominatim (OpenStreetMap) chamado pelo navegador; privacidade atualizada; sw `imed-v44`. Detalhes em
+  `memory/context/arquitetura.md` ("reserva sem o servidor").
+- 09/12 (**só no código; produção igual**): ramo `ci/chaves-funcoes` — as três Edge Functions com as **chaves novas do
+  Supabase** (as antigas param no fim de 2026) e com os mapas sem depender só do Photon (cidade pelo banco, Nominatim
+  como segundo serviço, também no importador). Ramos `ci/agenda-5-3` (avisos) e `ci/minha-saude-1` atualizados sobre
+  a `main` (migrações provisórias `20261117220000_agenda_avisos` e `20261117230000_ws_minha_saude`).
 - **Próximo:** clínica piloto (Dimaze) na agenda nova; pagamento (ramos `ci/pagamento-p1` e `-p2a`); ligar o site novo (pendências abaixo); fases do iMed Agenda acima; Turnstile e TURN; domínio próprio antes do 1º documento real.
 
 ## Pendências que dependem do Dr. Rafael
+- **Chaves novas do Supabase (prazo: 31/12/2026):** dar o "pode publicar" das três funções do ramo `ci/chaves-funcoes` (`importar-clinicas` → `clinicas-proximas` → `link-admin`), ficando na tela para aprovar; uns dias depois, desligar as chaves antigas no painel do Supabase (Settings → API Keys).
 - **Site novo (10/11), nesta ordem:** (1) ~~ligar o GitHub Pages~~ feito (o site responde no endereço novo, conferido em 12/11); (2) Supabase → Authentication → URL Configuration: Site URL `https://rafael1717-ui.github.io/IMED/` e, em Redirect URLs, `https://rafael1717-ui.github.io/IMED/**` (sem isso a entrada por link e "Esqueci a senha" não voltam para o site novo); (3) ~~publicar as Edge Functions com as origens nova e antiga~~ feito em 11/11 (`clinicas-proximas` v8, `link-admin` v3); (4) domínio próprio (um comando: `node scripts/trocar-endereco.mjs https://dominio/`).
 - **iMed Agenda 4.4** (no ar): decidir quem da equipe recebe papel (decisão 21) e se as telas abrem para quem não é
   admin (4.4-a); quando sair a portaria federal dos feriados de 2027 (fim de dezembro), conferir com os 13 lançados.

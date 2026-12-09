@@ -93,14 +93,14 @@ const CNES_ROWS = [
 
 // data: estabelecimentos do banco simulado. Sem data, o banco tem os mesmos que a última busca devolveu.
 // viewport: outro tamanho de tela (o celular é 390×844).
-async function newPage(browser, { geo = true, mobile = false, viewport, fn, rpc, overpass, insert, cnesRpc, points, ratings, reviews, scheduled = [], rest, data } = {}) {
+async function newPage(browser, { geo = true, mobile = false, viewport, fn, rpc, overpass, insert, cnesRpc, points, ratings, reviews, scheduled = [], rest, data, cidades, cidadeLocais, nominatim } = {}) {
   const context = await browser.newContext({
     viewport: viewport ?? (mobile ? { width: 390, height: 844 } : { width: 1366, height: 860 }),
     deviceScaleFactor: 1, isMobile: mobile, hasTouch: mobile, locale: 'pt-BR', timezoneId: 'America/Sao_Paulo',
     serviceWorkers: 'block',
     ...(geo ? { geolocation: { latitude: -23.561234, longitude: -46.656789, accuracy: 30 }, permissions: ['geolocation'] } : {}),
   });
-  const log = { fn: [], overpass: [], rpc: [], insert: [], cnes: [], points: [], ratings: [], reviews: [], schedule: [], nextFree: [], rest: [], track: [] };
+  const log = { fn: [], overpass: [], rpc: [], insert: [], cnes: [], points: [], ratings: [], reviews: [], schedule: [], nextFree: [], rest: [], track: [], cidades: 0, cidadeLocais: [], nominatim: [] };
   let lastSearch = null;
   const dataset = () => data ?? (Array.isArray(lastSearch?.cnes) ? lastSearch.cnes : []);
   await context.route('https://fonts.googleapis.com/**', (r) => r.fulfill({ status: 200, contentType: 'text/css', body: '' }));
@@ -120,6 +120,22 @@ async function newPage(browser, { geo = true, mobile = false, viewport, fn, rpc,
   });
   await context.route('https://overpass-api.de/**', async (route) => { log.overpass.push(route.request().postData()); return (overpass ?? ((r) => json(r, OSM)))(route); });
   await context.route('https://overpass.kumi.systems/**', async (route) => { log.overpass.push(route.request().postData()); return (overpass ?? ((r) => json(r, OSM)))(route); });
+  // Reserva da busca (assets/js/geo-reserva.js), usada quando o serviço de mapas do servidor não responde: as cidades
+  // importadas e os locais da cidade no banco (padrão: nenhum) e o Nominatim pelo navegador (padrão: fora do ar).
+  await context.route(`${REST}rpc/imported_cities`, async (route) => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill(PREFLIGHT);
+    log.cidades += 1;
+    return (cidades ?? ((r) => json(r, [])))(route);
+  });
+  await context.route(`${REST}rpc/city_establishments`, async (route) => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill(PREFLIGHT);
+    log.cidadeLocais.push(JSON.parse(route.request().postData() || '{}'));
+    return (cidadeLocais ?? ((r) => json(r, [])))(route);
+  });
+  await context.route('https://nominatim.openstreetmap.org/**', async (route) => {
+    log.nominatim.push(route.request().url());
+    return (nominatim ?? ((r) => json(r, { error: 'fora do ar' }, 503)))(route);
+  });
   await context.route(`${REST}rpc/nearby_clinics`, async (route) => {
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' } });
     log.rpc.push(JSON.parse(route.request().postData() || '{}'));
@@ -557,6 +573,58 @@ await scenario('falha ao enviar o pedido mostra erro e permite tentar de novo', 
   assert.match(await page.textContent('.bk-err'), /Não foi possível enviar agora/);
   assert.match(await page.textContent('#bkBtn'), /Tentar de novo/);
   await context.close();
+});
+
+await scenario('serviço de mapas do servidor fora do ar: a busca por cidade e por endereço continua (banco do IMED e Nominatim)', async () => {
+  const fora = (r, b) => (b.action === 'geocode' ? json(r, { ok: false, error: 'geocoder_unavailable' }, 502) : defaultFn(r, b));
+  const CIDADES = [{ ibge: 3509502, name: 'Campinas', uf: 'SP', total: 1500 }, { ibge: 3550308, name: 'São Paulo', uf: 'SP', total: 9000 }];
+  const LOCAIS = [{ lat: -22.9051, lng: -47.0613 }, { lat: -22.9003, lng: -47.0571 }, { lat: -22.9102, lng: -47.0652 }];
+  const NOMI = [{ lat: '-23.5891', lon: '-46.6342', addresstype: 'suburb', name: 'Vila Mariana', address: { suburb: 'Vila Mariana', city: 'São Paulo', state: 'São Paulo', 'ISO3166-2-lvl4': 'BR-SP', country_code: 'br' } }];
+  const { page, log, context, errors } = await newPage(browser, { geo: false, fn: fora, cidades: (r) => json(r, CIDADES), cidadeLocais: (r) => json(r, LOCAIS), nominatim: (r) => json(r, NOMI) });
+  await page.goto(`${BASE}perto.html?usar=localizacao`);
+  await page.waitForSelector('.st h2:has-text("não liberou")');
+  // Cidade importada com o estado: o centro sai do banco (mediana dos locais reais), sem o mapa de fora.
+  await page.fill('#q', 'Campinas, SP');
+  await page.press('#q', 'Enter');
+  await page.waitForFunction(() => /Campinas - SP/.test(document.querySelector('#count')?.textContent || ''));
+  assert.deepEqual(log.fn.filter((b) => b.action === 'geocode').map((b) => b.q), ['Campinas, SP'], 'o servidor é tentado primeiro');
+  assert.deepEqual(log.cidadeLocais, [{ p_city: 3509502, p_kind: null, p_limit: 200, p_offset: 0 }]);
+  assert.deepEqual(log.nominatim, []);
+  const busca = log.fn.filter((b) => b.action === 'search').at(-1);
+  assert.deepEqual([busca.lat, busca.lng], [-22.905, -47.061], 'a busca parte do centro achado, arredondado');
+  assert.match(await page.textContent('#qMsg'), /Mostrando a partir do centro de Campinas - SP/);
+  // Bairro: o Nominatim, pelo navegador. O servidor já avisou que está sem mapas: não é chamado de novo.
+  await page.fill('#q', 'Vila Mariana');
+  await page.press('#q', 'Enter');
+  await page.waitForFunction(() => /Vila Mariana, São Paulo - SP/.test(document.querySelector('#count')?.textContent || ''));
+  assert.equal(log.fn.filter((b) => b.action === 'geocode').length, 1, 'sem nova chamada ao servidor');
+  assert.equal(log.nominatim.length, 1);
+  const u = new URL(log.nominatim[0]);
+  assert.deepEqual([u.searchParams.get('q'), u.searchParams.get('countrycodes'), u.searchParams.get('format')], ['Vila Mariana', 'br', 'jsonv2']);
+  assert.deepEqual(errors, []);
+  await context.close();
+  // Sem o banco e sem o Nominatim: a mensagem de sempre, nada inventado.
+  const b = await newPage(browser, { geo: false, fn: fora });
+  await b.page.goto(`${BASE}perto.html?usar=localizacao`);
+  await b.page.waitForSelector('.st h2:has-text("não liberou")');
+  await b.page.fill('#q', 'Campinas, SP');
+  await b.page.press('#q', 'Enter');
+  await b.page.waitForSelector('#qMsg:not([hidden])');
+  assert.match(await b.page.textContent('#qMsg'), /Não foi possível localizar o endereço agora/);
+  assert.equal(b.log.nominatim.length, 1, 'tentou o Nominatim');
+  await b.page.fill('#q', '13010-000');
+  await b.page.press('#q', 'Enter');
+  await b.page.waitForFunction(() => /Não foi possível localizar esse CEP agora/.test(document.querySelector('#qMsg')?.textContent || ''));
+  // O Nominatim respondeu que não existe: "não encontramos".
+  await b.context.close();
+  const c = await newPage(browser, { geo: false, fn: fora, nominatim: (r) => json(r, []) });
+  await c.page.goto(`${BASE}perto.html?usar=localizacao`);
+  await c.page.waitForSelector('.st h2:has-text("não liberou")');
+  await c.page.fill('#q', 'Rua que não existe 999999');
+  await c.page.press('#q', 'Enter');
+  await c.page.waitForSelector('#qMsg:not([hidden])');
+  assert.match(await c.page.textContent('#qMsg'), /Não encontramos esse endereço/);
+  await c.context.close();
 });
 
 await scenario('localização negada: explica e permite buscar por CEP', async () => {

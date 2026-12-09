@@ -108,6 +108,29 @@ async function callFn(body, parent, ms = 20000) {
   }
 }
 
+// Cidade, bairro, endereço ou CEP para um ponto do mapa: a função do servidor e, se o serviço de mapas dela não
+// responder, a reserva (geo-reserva.js, baixada só nessa hora): o banco do IMED para cidade já importada, ou o
+// Nominatim (OpenStreetMap) chamado pelo navegador.
+let geoFora = 0; // quando o servidor avisou que o serviço de mapas dele está fora: por 5 min a reserva vai direto
+async function localizarTexto(q, signal) {
+  if (Date.now() - geoFora > 300000) {
+    try {
+      return await callFn({ action: 'geocode', q }, signal, 15000);
+    } catch (err) {
+      // Outra busca começou, o texto não existe ou foi recusado, ou buscas demais: a reserva não insiste.
+      if (err.name === 'AbortError' || err.code === 'not_found' || [400, 404, 429].includes(err.status)) throw err;
+      if (err.code === 'geocoder_unavailable') geoFora = Date.now();
+    }
+  }
+  const R = await import('./geo-reserva.js');
+  const t = linkedSignal(signal, 15000);
+  try {
+    return await R.localizar(q, { rpc: (fn, args) => rpc(fn, args, t.signal), signal: t.signal });
+  } finally {
+    t.done();
+  }
+}
+
 // Funções do banco (PostgREST). Também são o plano B quando a função do servidor não responde.
 // fn pode trazer "?select=…" para pedir só algumas colunas.
 async function rpc(fn, args, parent) {
@@ -936,7 +959,7 @@ async function buscarTexto(texto, comDicionario = true) {
     geoCtrl?.abort();
     geoCtrl = new AbortController();
     try {
-      const g = await callFn({ action: 'geocode', q }, geoCtrl.signal, 15000);
+      const g = await localizarTexto(q, geoCtrl.signal);
       const o = { lat: G.roundCoord(g.lat), lng: G.roundCoord(g.lng) };
       const centro = g.precision === 'cidade' || g.precision === 'estado' ? `Mostrando a partir do centro de ${g.label}. Para resultados mais perto de você, use o CEP ou o endereço.` : '';
       if (msg || centro) setQMsg([msg, centro].filter(Boolean).join(' '), false, true);
@@ -951,6 +974,7 @@ async function buscarTexto(texto, comDicionario = true) {
       if (so1) aplicarExame(ex.exames[0], nomeLab(ex.achados[0]));
       if (err.code === 'not_found') setQMsg('Não encontramos esse endereço. Confira o CEP ou tente com cidade e bairro.', true);
       else if (err.status === 429) setQMsg('Muitas buscas seguidas. Espere um minuto e tente de novo.', true);
+      else if (err.code === 'geocoder_unavailable' && /^[\d\s.-]+$/.test(q)) setQMsg('Não foi possível localizar esse CEP agora. Tente com a cidade e o bairro.', true);
       else setQMsg('Não foi possível localizar o endereço agora. Verifique sua internet e tente de novo.', true);
     }
   } finally {

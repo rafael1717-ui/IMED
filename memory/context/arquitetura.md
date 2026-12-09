@@ -203,6 +203,25 @@
   antigo (usar um gasta o outro). Depois da entrada: `select * from private.vincular_admin();`. Teste: `e2e-senha.mjs`.
   A URL Configuration e o SMTP continuam pendentes do dono para clínicas e pacientes (link por e-mail).
 
+## Busca por cidade, bairro e endereço: reserva sem o servidor (09/12)
+- Em 09/12 o Photon (serviço público de mapas que as funções usam) passou a recusar o servidor: `photon 403` nos
+  registros das funções e tempo esgotado quando chamado pelo banco (`pg_net`). O Nominatim respondeu ao banco.
+  Efeito: digitar cidade, bairro ou endereço e escolher cidade em "Onde você está?" davam erro; o importador não
+  achava a cidade de um ponto novo nem localizava endereço (247 locais parados).
+- **Site (no ar, sw `imed-v44`):** `assets/js/geo-reserva.js`, baixado só quando a função responde
+  `geocoder_unavailable` (ou não responde). Ordem: cidade importada com o estado ("Campinas, SP") ou escolhida no
+  seletor → centro pelo banco (`imported_cities` + mediana das coordenadas de `city_establishments`, 200 locais);
+  senão Nominatim chamado pelo navegador (só no envio da busca; a regra dele proíbe completar a cada letra); por
+  último, cidade importada de nome único sem o estado. Depois de um `geocoder_unavailable`, a página pula o servidor
+  por 5 minutos. CSP: `nominatim.openstreetmap.org` só em `index.html` e `perto.html`. Privacidade: item "Nominatim".
+  Testes: `tests/geo-reserva.test.mjs`, cenários em `e2e-perto.mjs` e `e2e-inicio.mjs` (opções `cidadeLocais` e
+  `nominatim` dos simuladores; padrão: sem locais e Nominatim fora do ar).
+- **Servidor (ramo `ci/chaves-funcoes`, espera o "pode publicar"):** as mesmas regras em `clinicas-proximas/lib.ts`
+  (`matchCity`, `centerOfRows`, `fromNominatim`, Photon → Nominatim com pausa de 10 min no Photon, fila de 1 pedido
+  por 1,1 s ao Nominatim) e no importador (`cityFromNominatimReverse`, `pickNominatimAddress`).
+- A nota antiga "Nominatim bloqueia servidores do Supabase" vale para as Edge Functions (não foi conferida de novo);
+  o banco (outro endereço de saída) foi atendido em 09/12. Por isso a reserva principal é o navegador da pessoa.
+
 ## Limitações conhecidas do ambiente do Claude
 - A sessão na nuvem não acessa supabase.co, IBGE, CNES nem Photon diretamente; usar o conector Supabase (SQL/MCP).
 - Overpass/Nominatim bloqueiam servidores do Supabase → OpenStreetMap roda no navegador.
