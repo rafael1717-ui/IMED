@@ -307,7 +307,7 @@ export function addressQuery(e: { address_line: string | null; neighborhood: str
   return [e.address_line, e.neighborhood, city, uf].filter(Boolean).join(', ');
 }
 
-/* ===== Chaves do Supabase: início (bloco igual em clinicas-proximas/lib.ts e importar-clinicas/lib.ts) ===== */
+/* ===== Chaves do Supabase: início (bloco igual no lib.ts de todas as funções: tests/chaves.test.mjs confere) ===== */
 // O Supabase põe as chaves do projeto nas variáveis de ambiente de toda Edge Function:
 // - novas: SUPABASE_PUBLISHABLE_KEYS e SUPABASE_SECRET_KEYS, um JSON com as chaves por nome
 //   ({"default":"sb_publishable_..."}). Vão SÓ no cabeçalho "apikey": não são tokens (JWT), e a documentação do

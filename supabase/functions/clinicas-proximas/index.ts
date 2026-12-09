@@ -7,7 +7,7 @@
 // é um token (JWT), e a conferência automática do Supabase (verify_jwt) só entende tokens: a documentação manda
 // desligá-la e conferir no código. A função não depende do token de quem chama para nada; quem pode chamar é
 // conferido aqui (travas em lib.ts, com testes):
-//   - origem (originAllowed): no navegador, só os sites de ALLOWED_ORIGINS (outro site recebe 403). Fora do
+//   - origem (originAllowed): no navegador, só o site do IMED e os de ALLOWED_ORIGINS (outro site recebe 403). Fora do
 //     navegador (sem cabeçalho Origin: curl, servidor) a origem não é conferida: entra quem tiver a chave pública;
 //   - chave (callerAllowed): o "apikey" precisa ser uma chave publishable do projeto (ou a anon antiga, do site
 //     antigo ainda em cache), senão 401 (só quando o ambiente tem a chave publishable nova, como deve ser);
@@ -32,8 +32,9 @@
 //
 // Variáveis de ambiente (segredos da função, nunca vão para o navegador):
 //   GOOGLE_MAPS_API_KEY  chave do Google Maps Platform (Places API New + Geocoding API). Opcional.
-//   ALLOWED_ORIGINS      sites que podem chamar a função, separados por vírgula. Opcional: sem ele, valem o endereço
-//                        do site (SITE_URL), os anteriores (SITE_ANTERIORES) e o computador de quem desenvolve.
+//   ALLOWED_ORIGINS      outros sites que podem chamar a função, separados por vírgula. Opcional: o endereço do
+//                        site (SITE_URL) e os anteriores (SITE_ANTERIORES) valem sempre; sem o segredo, vale também
+//                        o computador de quem desenvolve.
 //   NOMINATIM_CONTACT    e-mail de contato enviado aos serviços do OpenStreetMap no User-Agent.
 // SUPABASE_URL, SUPABASE_PUBLISHABLE_KEYS e SUPABASE_SECRET_KEYS (e as antigas SUPABASE_ANON_KEY e
 // SUPABASE_SERVICE_ROLE_KEY, usadas só se as novas faltarem) são preenchidas automaticamente pelo Supabase
@@ -43,7 +44,7 @@
 // busca e nunca são gravadas nem enviadas aos logs.
 
 import {
-  callerAllowed, callerKeys, clampRadius, clientIp, defaultOrigins, geocode, importerAnswer, isValidCoord, keyHeaders, keyKind, originAllowed,
+  allowedOrigins, callerAllowed, callerKeys, clampRadius, clientIp, geocode, importerAnswer, isValidCoord, keyHeaders, keyKind, originAllowed,
   publishableKey, rateLimited, roundCoord, searchGoogle, secretKey, type GeoResult, type ImporterAnswer, type MapPlace,
 } from './lib.ts';
 
@@ -64,10 +65,9 @@ if (!CALLER_KEYS) console.error('sem a chave publishable nova no ambiente: a cha
 const SITE_URL = 'https://rafael1717-ui.github.io/IMED/';
 const SITE_ANTERIORES: string[] = ['https://drrafaelpereirabarreto-code.github.io/testedoapp/'];
 // <<< endereco-do-site
-// Sem o segredo ALLOWED_ORIGINS, valem o site atual, os anteriores e o computador de quem desenvolve (defaultOrigins).
-// Com o segredo, vale só o que estiver nele: ao trocar o endereço do site, troque o segredo também (ou apague-o).
-const ALLOWED_ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') ?? defaultOrigins(SITE_URL, SITE_ANTERIORES).join(','))
-  .split(',').map((s) => s.trim()).filter(Boolean);
+// Origens aceitas: SEMPRE as do site (SITE_URL e SITE_ANTERIORES), somadas às do segredo ALLOWED_ORIGINS (sem ele, o
+// computador de quem desenvolve). A troca de endereço do site não depende de trocar o segredo (allowedOrigins em lib.ts).
+const ALLOWED_ORIGINS = allowedOrigins(env('ALLOWED_ORIGINS'), SITE_URL, SITE_ANTERIORES);
 const CONTACT = Deno.env.get('NOMINATIM_CONTACT') ?? 'contato@imed.com.br';
 const USER_AGENT = `IMED/1.0 (+${SITE_URL}; ${CONTACT})`;
 const PROVIDER = GOOGLE_KEY ? 'google' : 'osm';

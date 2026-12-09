@@ -79,7 +79,7 @@
   (só `PERMITIDOS`: endereco.json, bloco das funções, `.env.example`, `memory/projects`, migrações). `tests/endereco.test.mjs`
   reprova se algo ficar fora. Ramo antigo com conflito de endereço: resolver e rodar o script sem argumentos.
 - **Edge Functions (no repo):** `SITE_URL` + `SITE_ANTERIORES` no bloco; `clinicas-proximas`
-  aceita as origens do atual e dos anteriores (`defaultOrigins` em `lib.ts`) quando o segredo `ALLOWED_ORIGINS` não existe;
+  aceita SEMPRE as origens do atual e dos anteriores, somadas às do segredo `ALLOWED_ORIGINS` (`allowedOrigins` em `lib.ts`);
   `link-admin` aceita `redirect_to` em qualquer um deles (padrão: o atual).
 - **Produção em 10/11 (lido, não mudado):** `clinicas-proximas` v7 (`verify_jwt=true`, fonte ANTIGA, de antes das chaves
   novas) com o padrão de origens só `https://<conta antiga>.github.io` + localhost; `importar-clinicas` v8 (sem conferência

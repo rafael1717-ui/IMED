@@ -146,7 +146,8 @@ test('Edge Functions do repositório: aceitam o endereço atual e os anteriores;
   const lista = `[${anteriores.map((a) => `'${a}'`).join(', ')}]`;
   const busca = read('supabase/functions/clinicas-proximas/index.ts');
   assert.ok(busca.includes(`const SITE_URL = '${atual}';\nconst SITE_ANTERIORES: string[] = ${lista};\n${BLOCO_FIM}`));
-  assert.match(busca, /const ALLOWED_ORIGINS = \(Deno\.env\.get\('ALLOWED_ORIGINS'\) \?\? defaultOrigins\(SITE_URL, SITE_ANTERIORES\)\.join\(','\)\)/);
+  // As origens do site (atual e anteriores) valem SEMPRE, com ou sem o segredo ALLOWED_ORIGINS (allowedOrigins em lib.ts).
+  assert.match(busca, /const ALLOWED_ORIGINS = allowedOrigins\(env\('ALLOWED_ORIGINS'\), SITE_URL, SITE_ANTERIORES\);/);
   assert.match(busca, /const USER_AGENT = `IMED\/1\.0 \(\+\$\{SITE_URL\}; \$\{CONTACT\}\)`;/);
   const imp = read('supabase/functions/importar-clinicas/index.ts');
   assert.ok(imp.includes(`${BLOCO_INI}`) && imp.includes(`const SITE_URL = '${atual}';\n${BLOCO_FIM}`));
@@ -154,7 +155,9 @@ test('Edge Functions do repositório: aceitam o endereço atual e os anteriores;
   const link = read('supabase/functions/link-admin/index.ts');
   assert.ok(link.includes(`const SITE_URL = '${atual}';\nconst SITE_ANTERIORES: string[] = ${lista};\n${BLOCO_FIM}`));
   assert.match(link, /const SITES = \[SITE_URL, \.\.\.SITE_ANTERIORES\];/);
-  assert.match(link, /const redirect_to = SITES\.some\(\(s\) => wanted\.startsWith\(s\)\) && !\/\[\\s#\]\/\.test\(wanted\) \? wanted : DEFAULT_REDIRECT\[type\];/);
+  // A regra (só dentro do site, sem espaço nem "#") está em lib.ts (pickRedirect), com teste em lib.test.ts.
+  assert.match(link, /const redirect_to = pickRedirect\(body\?\.redirect_to, SITES, DEFAULT_REDIRECT\[type\]\);/);
+  assert.match(read('supabase/functions/link-admin/lib.ts'), /return w && sites\.some\(\(s\) => w\.startsWith\(s\)\) && !\/\[\\s#\]\/\.test\(w\) \? w : padrao;/);
   assert.match(link, /magiclink: `\$\{SITE_URL\}gestao\.html`, recovery: `\$\{SITE_URL\}definir-senha\.html`/, 'o padrão é sempre o endereço atual');
   // Fora do bloco, nenhum endereço de site escrito à mão (github.io ou o domínio).
   for (const f of ['clinicas-proximas', 'importar-clinicas', 'link-admin']) {

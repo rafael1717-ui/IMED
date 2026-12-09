@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  acceptedKeys, callerAllowed, callerKeys, clampRadius, clientIp, defaultOrigins, geocode, hasKey, haversine, importerAnswer, isCep, isValidCoord, keyHeaders,
+  acceptedKeys, allowedOrigins, callerAllowed, callerKeys, clampRadius, clientIp, defaultOrigins, geocode, hasKey, haversine, importerAnswer, isCep, isValidCoord, keyHeaders,
   keyKind, LOCAL_ORIGINS, namedKeys, newKeys, originAllowed, parseGoogle, PUBLISHABLE_VARS, publishableKey, rateLimited, roundCoord, sameKey, searchGoogle,
   SECRET_VARS, secretKey, type Fetch,
 } from './lib.ts';
@@ -278,4 +278,22 @@ test('importador: a resposta ao "ping" diz se ele aceita a chave secreta da busc
   assert.equal(importerAnswer(500, { ok: false, error: 'internal' }), 'erro');
   assert.equal(importerAnswer(200, { ok: false }), 'erro');
   assert.equal(importerAnswer(200, 'texto'), 'erro');
+});
+
+test('origens: as do site valem sempre; o segredo ALLOWED_ORIGINS só acrescenta (segredo antigo não tira o site novo)', () => {
+  const NOVO = 'https://conta-nova.github.io/SITE/';
+  const ANTIGO = 'https://conta-antiga.github.io/site-antigo/';
+  // Sem o segredo (ou vazio): o site, os anteriores e o computador de quem desenvolve.
+  for (const vazio of [undefined, null, '', '   ']) {
+    assert.deepEqual(allowedOrigins(vazio, NOVO, [ANTIGO]), ['https://conta-nova.github.io', 'https://conta-antiga.github.io', ...LOCAL_ORIGINS]);
+  }
+  // Segredo criado para o endereço antigo: o site novo continua entrando (era o risco de publicar esta versão).
+  const comSegredoAntigo = allowedOrigins('https://conta-antiga.github.io, http://localhost:8765', NOVO, [ANTIGO]);
+  assert.deepEqual(comSegredoAntigo, ['https://conta-nova.github.io', 'https://conta-antiga.github.io', 'http://localhost:8765']);
+  assert.equal(originAllowed('https://conta-nova.github.io', comSegredoAntigo), true);
+  assert.equal(originAllowed('https://conta-antiga.github.io', comSegredoAntigo), true);
+  assert.equal(originAllowed('https://outro-site.test', comSegredoAntigo), false);
+  assert.equal(originAllowed('http://127.0.0.1:8765', comSegredoAntigo), false, 'com o segredo, o computador local só se estiver nele');
+  // O segredo acrescenta um site a mais (um domínio de teste, por exemplo), sem repetir.
+  assert.deepEqual(allowedOrigins('https://teste.imed.exemplo,https://conta-nova.github.io,,', NOVO), ['https://conta-nova.github.io', 'https://teste.imed.exemplo']);
 });

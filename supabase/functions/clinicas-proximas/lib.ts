@@ -237,7 +237,7 @@ export async function geocode(fetchFn: Fetch, q: string, googleKey: string, user
   return null;
 }
 
-/* ===== Chaves do Supabase: início (bloco igual em clinicas-proximas/lib.ts e importar-clinicas/lib.ts) ===== */
+/* ===== Chaves do Supabase: início (bloco igual no lib.ts de todas as funções: tests/chaves.test.mjs confere) ===== */
 // O Supabase põe as chaves do projeto nas variáveis de ambiente de toda Edge Function:
 // - novas: SUPABASE_PUBLISHABLE_KEYS e SUPABASE_SECRET_KEYS, um JSON com as chaves por nome
 //   ({"default":"sb_publishable_..."}). Vão SÓ no cabeçalho "apikey": não são tokens (JWT), e a documentação do
@@ -352,6 +352,15 @@ export function defaultOrigins(site: string, previous: string[] = []): string[] 
     try { const o = new URL(u).origin; if (!out.includes(o)) out.push(o); } catch { /* endereço inválido: fica de fora */ }
   }
   return [...out, ...LOCAL_ORIGINS];
+}
+// Origens aceitas pela função: SEMPRE as do site (o atual e os anteriores), somadas às do segredo ALLOWED_ORIGINS
+// (lista separada por vírgula; sem ele, ou vazio, o computador de quem desenvolve). Assim um segredo antigo, criado
+// para o endereço anterior, nunca deixa o site atual de fora, e a troca de endereço não depende de trocar o segredo
+// (é o que a versão publicada em 11/11/2026 já fazia).
+export function allowedOrigins(secret: string | undefined | null, site: string, previous: string[] = []): string[] {
+  const sites = defaultOrigins(site, previous).filter((o) => !LOCAL_ORIGINS.includes(o));
+  const extra = typeof secret === 'string' && secret.trim() ? secret.split(',') : LOCAL_ORIGINS;
+  return [...new Set([...sites, ...extra].map((s) => s.trim()).filter(Boolean))];
 }
 
 // IP de quem chama, para o limite: o primeiro item de X-Forwarded-For (quem chama pode mandar esse cabeçalho; se o

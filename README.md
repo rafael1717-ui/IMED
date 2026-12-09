@@ -121,7 +121,7 @@ O que o comando **não** faz, porque é na produção:
 
 1. Suba o `VERSION` do `sw.js`, rode os testes, commit e push.
 2. **Supabase → Authentication → URL Configuration:** *Site URL* com o endereço novo e, em *Redirect URLs*, o endereço novo com `**` no fim (ex.: `https://imed.com.br/**`). Mantenha o antigo na lista enquanto o site antigo existir.
-3. **Edge Functions:** publique `clinicas-proximas` (e `link-admin`) de novo, para aceitarem a origem nova. Se existir o segredo `ALLOWED_ORIGINS` (Edge Functions → Secrets), acrescente a origem nova nele ou apague-o (sem o segredo, valem o endereço do site e os anteriores).
+3. **Edge Functions:** publique `clinicas-proximas` (e `link-admin`) de novo, para aceitarem a origem nova. O segredo `ALLOWED_ORIGINS` (Edge Functions → Secrets), se existir, não precisa mudar: o endereço do site e os anteriores valem sempre; o segredo só acrescenta outros sites.
 4. Quando o site antigo sair do ar de vez: `node scripts/trocar-endereco.mjs --esquecer=<endereço antigo>` e publique as funções de novo.
 
 ### WhatsApp do IMED
@@ -141,7 +141,7 @@ As chaves secretas ficam só no servidor, como segredos da Edge Function (modelo
 | Variável | Para quê |
 | --- | --- |
 | `GOOGLE_MAPS_API_KEY` | Opcional. Ativa Google Places API (New) e Geocoding API. Sem ela, a busca usa OpenStreetMap. |
-| `ALLOWED_ORIGINS` | Sites que podem chamar a função, separados por vírgula. Opcional. Sem ele, valem o endereço do site (`SITE_URL`), os anteriores durante uma troca de endereço (`SITE_ANTERIORES`) e `localhost:8765`. |
+| `ALLOWED_ORIGINS` | Outros sites que podem chamar a função, separados por vírgula. Opcional. O endereço do site (`SITE_URL`) e os anteriores durante uma troca de endereço (`SITE_ANTERIORES`) valem sempre; sem o segredo, vale também `localhost:8765`. |
 | `NOMINATIM_CONTACT` | E-mail de contato enviado no User-Agent aos serviços do OpenStreetMap. |
 
 Para configurar pelo terminal:
@@ -211,12 +211,15 @@ delete from public.clinics where is_demo;
 ## Publicar
 
 - Site: faça o push para a branch `main`. O GitHub Pages publica sozinho. Ao mudar arquivos do site, aumente `VERSION` em `sw.js` para os celulares baixarem a nova versão.
-- Edge Functions: as duas são publicadas com `verify_jwt` desligado (`--no-verify-jwt`), porque a conferência automática do Supabase só entende tokens (JWT) e as chaves novas não são tokens. Cada função confere quem chama no próprio código. Publique primeiro a `importar-clinicas` e depois a `clinicas-proximas`, e só então o site:
+- Edge Functions: as três são publicadas com `verify_jwt` desligado (`--no-verify-jwt`), porque a conferência automática do Supabase só entende tokens (JWT) e as chaves novas não são tokens. Cada função confere quem chama no próprio código. Publique primeiro a `importar-clinicas`, depois a `clinicas-proximas` e por fim a `link-admin`, e só então o site:
 
 ```bash
 supabase functions deploy importar-clinicas --no-verify-jwt --project-ref pyoqiecupxhdzigjudyd
 supabase functions deploy clinicas-proximas --no-verify-jwt --project-ref pyoqiecupxhdzigjudyd
+supabase functions deploy link-admin --no-verify-jwt --project-ref pyoqiecupxhdzigjudyd
 ```
+
+`link-admin` (link de entrada da equipe sem e-mail) só é chamada pelo banco, com o token interno no cabeçalho `x-imed-token`; ela usa a chave secreta nova para o banco e para o serviço de login. Para conferir depois de publicar, chame-a com `{"action":"ping"}`: responde qual chave está em uso (`nova` ou `antiga`) e se o banco e o login a aceitam, sem gerar link.
 
 `importar-clinicas` aceita a chave secreta no `apikey` (usada pela `clinicas-proximas`), a `service_role` antiga enquanto existir, ou o token interno da fila (cabeçalho `x-imed-token`, guardado em `private.app_tokens`, usado pelo pg_cron). `clinicas-proximas` aceita a chave publishable no `apikey` (ou a `anon` antiga, do site antigo ainda guardado no aparelho), com limite de 40 chamadas por minuto por IP. A lista de sites (`ALLOWED_ORIGINS`) só vale no navegador (pedido com o cabeçalho `Origin`): outro site recebe 403; fora do navegador (curl, servidor) entra quem tiver a chave pública, com o mesmo limite por IP.
 
