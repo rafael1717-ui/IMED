@@ -280,6 +280,6 @@ test('clinicas-proximas: não depende do token de quem chama e confere a chave n
   assert.match(imp, /x-imed-token/, 'e o token interno da fila (pg_cron)');
   // O "ping" (a busca prova que a chave secreta dela é aceita) só responde depois da conferência de quem chama.
   const auth = imp.indexOf("if (!await authorized(req)) return json({ ok: false, error: 'forbidden' }, 403);");
-  const ping = imp.indexOf("if (body.action === 'ping') return json({ ok: true });");
+  const ping = imp.indexOf("if (body.action === 'ping') return json({ ok: true,");
   assert.ok(auth > 0 && ping > auth, 'ping depois da conferência');
 });

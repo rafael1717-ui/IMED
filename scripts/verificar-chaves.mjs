@@ -308,12 +308,46 @@ async function parteBFuncaoNoAr(P, ch) {
   } catch (e) {
     registra(P, 'search perto da Av. Paulista', 'falhou', `sem resposta: ${motivoRede(e)}`);
   }
+  // Cidade já importada, com o estado: na função nova o centro sai do banco do IMED (sem serviço de mapas de fora).
+  // Na função antiga depende do Photon: se ele estiver fora, o site usa a reserva dele (assets/js/geo-reserva.js).
   try {
     const g = await funcao({ action: 'geocode', q: 'Campinas, SP' });
     const ok = g.status === 200 && Number.isFinite(g.dados?.lat) && Number.isFinite(g.dados?.lng);
-    registra(P, 'geocode (Campinas)', ok ? 'ok' : 'falhou', ok ? `ok: ${g.dados.label} (${g.ms} ms)` : `HTTP ${g.status}: ${curto(g.dados)}`);
+    const semMapas = g.dados?.error === 'geocoder_unavailable';
+    registra(P, 'geocode de cidade importada (Campinas, SP)', ok ? 'ok' : semMapas && !DEPOIS ? 'aviso' : 'falhou',
+      ok ? `ok: ${g.dados.label}, por ${g.dados.via ?? 'serviço de mapas (função antiga)'} (${g.ms} ms)`
+        : semMapas ? `o serviço de mapas do servidor não respondeu (HTTP ${g.status}); o site resolve pela reserva (banco do IMED e Nominatim no navegador)${DEPOIS ? '. Na função nova, esta cidade devia sair do banco' : '; a função nova tira esta cidade do banco'}`
+          : `HTTP ${g.status}: ${curto(g.dados)}`);
   } catch (e) {
-    registra(P, 'geocode (Campinas)', 'falhou', `sem resposta: ${motivoRede(e)}`);
+    registra(P, 'geocode de cidade importada (Campinas, SP)', 'falhou', `sem resposta: ${motivoRede(e)}`);
+  }
+  // Endereço: depende dos serviços públicos de mapas (Photon e, na função nova, Nominatim). Fora do ar é aviso: o site
+  // tem a reserva no navegador.
+  try {
+    const g = await funcao({ action: 'geocode', q: 'Avenida Paulista 1000, São Paulo' });
+    const ok = g.status === 200 && Number.isFinite(g.dados?.lat) && Number.isFinite(g.dados?.lng);
+    registra(P, 'geocode de endereço (Avenida Paulista)', ok ? 'ok' : g.dados?.error === 'geocoder_unavailable' ? 'aviso' : 'falhou',
+      ok ? `ok: ${g.dados.label}, por ${g.dados.via ?? 'serviço de mapas (função antiga)'} (${g.ms} ms)`
+        : g.dados?.error === 'geocoder_unavailable' ? `nenhum serviço de mapas respondeu ao servidor (HTTP ${g.status}); no site, o navegador da pessoa chama o Nominatim direto`
+          : `HTTP ${g.status}: ${curto(g.dados)}`);
+    const st = await funcao({ action: 'status' });
+    if (st.dados?.mapas) registra(P, 'serviços de mapas vistos pela função', 'ok', `último que atendeu: ${st.dados.mapas.ultimo ?? 'nenhum ainda'}; Photon em pausa: ${st.dados.mapas.photon_em_pausa ? 'sim' : 'não'}${st.dados.mapas.erro ? `; última falha: ${curto(st.dados.mapas.erro, 120)}` : ''}`);
+  } catch (e) {
+    registra(P, 'geocode de endereço (Avenida Paulista)', 'aviso', `sem resposta: ${motivoRede(e)}`);
+  }
+  // Os dois serviços públicos de mapas chamados direto daqui (GitHub), só para saber se estão no ar: uma recusa só ao
+  // servidor do Supabase aparece como "ok aqui" e "fora" no item acima. Nunca derruba a conferência.
+  for (const [nome, url] of [
+    ['Photon', 'https://photon.komoot.io/api/?q=Campinas%2C%20SP&limit=1&bbox=-74.1,-33.9,-34.7,5.4'],
+    ['Nominatim', 'https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=br&limit=1&q=Campinas%2C%20SP'],
+  ]) {
+    const t0 = Date.now();
+    try {
+      const res = await fetch(url, { headers: { 'User-Agent': `IMED-conferencia/1.0 (+${SITE})`, Accept: 'application/json' }, signal: AbortSignal.timeout(12000) });
+      registra(P, `${nome} chamado direto do GitHub`, res.ok ? 'ok' : 'aviso', `HTTP ${res.status} (${Date.now() - t0} ms)`);
+    } catch (e) {
+      registra(P, `${nome} chamado direto do GitHub`, 'aviso', `sem resposta em ${Date.now() - t0} ms: ${motivoRede(e)}`);
+    }
   }
   // As recusas: sem chave, 401 (do portão, com verify_jwt; da função, sem ele); outro site no navegador, 403.
   try {

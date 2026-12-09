@@ -3,10 +3,10 @@
 // Estabelecimentos de Saúde, do Ministério da Saúde).
 //
 // Só o próprio servidor chama esta função, com a chave secreta do projeto. A busca "clinicas-proximas" manda
-// os pontos onde o paciente está procurando; aqui se descobre o município de cada ponto (Photon +
-// IBGE) e, se ele ainda não foi importado (ou se a importação tem mais de 30 dias), a importação roda
-// em segundo plano. Estabelecimentos sem coordenada confiável no CNES são localizados pelo endereço
-// aos poucos, um por segundo, para respeitar o serviço público do Photon.
+// os pontos onde o paciente está procurando; aqui se descobre o município de cada ponto (Photon ou, se ele
+// não responder, Nominatim: os dois serviços públicos do OpenStreetMap; + IBGE) e, se ele ainda não foi importado (ou
+// se a importação tem mais de 30 dias), a importação roda em segundo plano. Estabelecimentos sem coordenada confiável
+// no CNES são localizados pelo endereço aos poucos, um por segundo, para respeitar esses serviços públicos.
 //
 // Ações (POST, JSON):
 //   garantir   { pontos: [{ lat, lng }] }  situação do município de cada ponto (e começa a importação)
@@ -24,7 +24,7 @@
 // O banco é chamado com a chave secreta só no "apikey" (a service_role antiga, se for ela, vai também em Bearer).
 
 import {
-  acceptedKeys, addressQuery, CNES_TYPES, cityFromReverse, hasKey, keyHeaders, mapCnesRows, nameKey, pickAddressResult,
+  acceptedKeys, addressQuery, CNES_TYPES, cityFromNominatimReverse, cityFromReverse, hasKey, keyHeaders, mapCnesRows, nameKey, pickAddressResult, pickNominatimAddress,
   SECRET_VARS, secretKey, type CnesRow,
 } from './lib.ts';
 
@@ -69,6 +69,44 @@ async function getJson(url: string, ms = 20000): Promise<any> {
   return res.json();
 }
 
+/* ---------------- serviços de mapas (OpenStreetMap) ---------------- */
+// O Photon primeiro; se ele não responder (recusa, queda ou demora), o Nominatim. Depois de uma falha, o Photon fica
+// 10 minutos sem ser chamado. Sem resposta de nenhum, o erro sobe e nada é gravado (tenta de novo depois).
+const MAPAS = { photonFora: 0, ultimo: null as string | null, erro: null as string | null };
+async function mapas<T>(photon: () => Promise<T>, reserva: () => Promise<T>): Promise<T> {
+  let erro = 'photon em pausa';
+  if (Date.now() >= MAPAS.photonFora) {
+    try {
+      const r = await photon();
+      MAPAS.ultimo = 'photon';
+      return r;
+    } catch (err) {
+      erro = String(err instanceof Error ? err.message : err);
+      MAPAS.photonFora = Date.now() + 10 * 60_000;
+    }
+  }
+  try {
+    const r = await reserva();
+    MAPAS.ultimo = 'nominatim';
+    return r;
+  } catch (err) {
+    MAPAS.erro = `${erro}; ${String(err instanceof Error ? err.message : err)}`;
+    throw new Error(MAPAS.erro);
+  }
+}
+// Nominatim: um pedido por vez, com 1,1 s entre eles (regra de uso: no máximo 1 por segundo).
+let nominatimFila: Promise<unknown> = Promise.resolve();
+let nominatimLivre = 0;
+function nominatim(caminho: string): Promise<unknown> {
+  const vez = nominatimFila.then(async () => {
+    const espera = nominatimLivre - Date.now();
+    if (espera > 0) await sleep(espera);
+    nominatimLivre = Date.now() + 1100;
+  });
+  nominatimFila = vez;
+  return vez.then(() => getJson(`https://nominatim.openstreetmap.org/${caminho}`, 8000));
+}
+
 /* ---------------- municípios ---------------- */
 const ufLoaded = new Set<string>();
 async function ensureUf(uf: string) {
@@ -86,7 +124,10 @@ const reverseCache = new Map<string, Municipality | null>();
 async function municipalityAt(lat: number, lng: number): Promise<Municipality | null> {
   const key = `${lat.toFixed(2)},${lng.toFixed(2)}`;
   if (reverseCache.has(key)) return reverseCache.get(key) ?? null;
-  const place = cityFromReverse(await getJson(`https://photon.komoot.io/reverse?lat=${lat}&lon=${lng}`, 8000));
+  const place = await mapas(
+    async () => cityFromReverse(await getJson(`https://photon.komoot.io/reverse?lat=${lat}&lon=${lng}`, 6000)),
+    async () => cityFromNominatimReverse(await nominatim(`reverse?format=jsonv2&zoom=10&addressdetails=1&accept-language=pt-BR&lat=${lat}&lon=${lng}`)),
+  );
   let m: Municipality | null = null;
   if (place) {
     await ensureUf(place.uf);
@@ -152,7 +193,10 @@ async function geocodeBatch(m: Municipality, n: number) {
       let pt: { lat: number; lng: number } | null = null;
       if (q) {
         try {
-          pt = pickAddressResult(await getJson(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=5&bbox=-74.1,-33.9,-34.7,5.4`, 8000), m.name_key, m.uf);
+          pt = await mapas(
+            async () => pickAddressResult(await getJson(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=5&bbox=-74.1,-33.9,-34.7,5.4`, 6000), m.name_key, m.uf),
+            async () => pickNominatimAddress(await nominatim(`search?format=jsonv2&countrycodes=br&addressdetails=1&limit=5&accept-language=pt-BR&q=${encodeURIComponent(q)}`), m.name_key, m.uf),
+          );
         } catch {
           continue; // serviço fora do ar: tenta de novo num próximo lote
         }
@@ -235,7 +279,7 @@ Deno.serve(async (req: Request) => {
     return json({ ok: false, error: 'invalid_json' }, 400);
   }
   try {
-    if (body.action === 'ping') return json({ ok: true });
+    if (body.action === 'ping') return json({ ok: true, mapas: { ultimo: MAPAS.ultimo, photon_em_pausa: Date.now() < MAPAS.photonFora, erro: MAPAS.erro } });
     if (body.action === 'garantir') {
       const pts = (Array.isArray(body.pontos) ? body.pontos : [])
         .map((p: { lat?: unknown; lng?: unknown }) => ({ lat: Number(p?.lat), lng: Number(p?.lng) }))

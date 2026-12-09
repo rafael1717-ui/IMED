@@ -24,7 +24,9 @@
 //              foi importada, a função importar-clinicas começa a importação em segundo plano;
 //            - com a chave do Google, os estabelecimentos do Google Places.
 //            Enquanto a cidade não está no banco, o site completa a lista com o OpenStreetMap.
-//   geocode  { q }  CEP (ViaCEP/BrasilAPI), cidade ou endereço (Google Geocoding ou Photon) para coordenadas.
+//   geocode  { q }  CEP (ViaCEP/BrasilAPI), cidade ou endereço para coordenadas. Cidade já importada escrita com o
+//                    estado ("Campinas, SP"): o centro sai do banco do IMED, sem serviço de fora. O resto: Google
+//                    Geocoding (se houver chave) ou Photon e, se ele não responder, Nominatim (os dois do OpenStreetMap).
 //   status   informa qual serviço de mapas está ativo e se as chaves do Supabase em uso são as novas
 //            (chaves: { publishable, secreta } = "nova" | "antiga" | "ausente"; nunca a chave em si).
 //            Com { importador: true }, pergunta também ao importador se ele aceita a chave secreta desta função
@@ -44,8 +46,8 @@
 // busca e nunca são gravadas nem enviadas aos logs.
 
 import {
-  allowedOrigins, callerAllowed, callerKeys, clampRadius, clientIp, geocode, importerAnswer, isValidCoord, keyHeaders, keyKind, originAllowed,
-  publishableKey, rateLimited, roundCoord, searchGoogle, secretKey, type GeoResult, type ImporterAnswer, type MapPlace,
+  allowedOrigins, callerAllowed, callerKeys, centerOfRows, clampRadius, clientIp, geocode, importerAnswer, isValidCoord, keyHeaders, keyKind, matchCity,
+  originAllowed, publishableKey, rateLimited, roundCoord, searchGoogle, secretKey, spaced, type GeoResult, type GeoState, type ImporterAnswer, type MapPlace,
 } from './lib.ts';
 
 const env = (name: string) => Deno.env.get(name);
@@ -230,12 +232,28 @@ async function handleSearch(body: Record<string, unknown>, h: Record<string, str
   }, 200, h);
 }
 
+// Serviços de mapas: o que atendeu por último e até quando o Photon fica em pausa (aparece no "status").
+const GEO_STATE: GeoState = {};
+// Nominatim: um pedido por vez, com 1,1 s entre eles (regra de uso: no máximo 1 por segundo).
+const mapFetch = spaced(fetch, 'nominatim.openstreetmap.org', 1100);
+
+// Centro de uma cidade já importada, pelo banco: a lista das cidades (guardada 1 h) e a mediana das coordenadas
+// dos locais reais da cidade (guardada 24 h). comUf: só vale se o texto trouxer o estado.
+async function cityCenter(q: string, comUf: boolean): Promise<GeoResult | null> {
+  const hit = matchCity(q, await cached('cidades', 60 * 60_000, () => rpcCall('imported_cities', {})));
+  if (!hit || (comUf && !hit.withUf)) return null;
+  const c = hit.city;
+  const center = await cached(`centro:${c.ibge}`, 24 * 60 * 60_000, async () =>
+    centerOfRows(await rpcCall('city_establishments', { p_city: c.ibge, p_kind: null, p_limit: 200, p_offset: 0 })));
+  return center ? { ...center, label: `${c.name} - ${String(c.uf).toUpperCase()}`, precision: 'cidade', provider: 'imed', via: 'banco' } : null;
+}
+
 async function handleGeocode(body: Record<string, unknown>, h: Record<string, string>) {
   const q = String(body.q ?? '').replace(/\s+/g, ' ').trim().slice(0, 140);
   if (q.length < 3) return json({ ok: false, error: 'query_too_short' }, 400, h);
   let result: GeoResult | null;
   try {
-    result = await cached(`geo:${PROVIDER}:${q.toLowerCase()}`, 60 * 60_000, () => geocode(fetch, q, GOOGLE_KEY, USER_AGENT));
+    result = await cached(`geo:${PROVIDER}:${q.toLowerCase()}`, 60 * 60_000, () => geocode(mapFetch, q, GOOGLE_KEY, USER_AGENT, { city: cityCenter, state: GEO_STATE }));
   } catch (err) {
     console.error('geocodificação falhou:', String(err));
     return json({ ok: false, error: 'geocoder_unavailable' }, 502, h);
@@ -268,6 +286,7 @@ Deno.serve(async (req: Request) => {
     if (body?.action === 'status') {
       return json({
         ok: true, provider: PROVIDER, chaves: { publishable: keyKind(PUBLIC_KEY), secreta: keyKind(SECRET_KEY) },
+        mapas: { ultimo: GEO_STATE.ultimo ?? null, photon_em_pausa: !!GEO_STATE.photonFora && Date.now() < GEO_STATE.photonFora, erro: GEO_STATE.erro ?? null },
         ...(body.importador === true ? { importador: await checkImporter() } : {}),
       }, 200, h);
     }
