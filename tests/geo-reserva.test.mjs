@@ -142,5 +142,5 @@ test('páginas: a reserva só é baixada quando precisa; o Nominatim está liber
   for (const p of ['conta.html', 'painel.html', 'local.html', 'teleconsulta.html', 'medico.html', 'gestao.html']) assert.ok(!/nominatim/.test(csp(p)), `${p}: sem Nominatim`);
   const priv = ler('privacidade.html');
   assert.match(priv, /<b>Nominatim<\/b>[^<]*OpenStreetMap[^<]*seu navegador manda[^<]*digitou/);
-  assert.match(priv, /A sua localização nunca vai para ele\./);
+  assert.match(priv, /Do seu navegador, a sua localização nunca vai para ele\./);
 });

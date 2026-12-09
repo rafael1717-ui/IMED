@@ -216,7 +216,7 @@
   por 5 minutos. CSP: `nominatim.openstreetmap.org` só em `index.html` e `perto.html`. Privacidade: item "Nominatim".
   Testes: `tests/geo-reserva.test.mjs`, cenários em `e2e-perto.mjs` e `e2e-inicio.mjs` (opções `cidadeLocais` e
   `nominatim` dos simuladores; padrão: sem locais e Nominatim fora do ar).
-- **Servidor (ramo `ci/chaves-funcoes`, espera o "pode publicar"):** as mesmas regras em `clinicas-proximas/lib.ts`
+- **Servidor (neste ramo; na produção só depois do "pode publicar"):** as mesmas regras em `clinicas-proximas/lib.ts`
   (`matchCity`, `centerOfRows`, `fromNominatim`, Photon → Nominatim com pausa de 10 min no Photon, fila de 1 pedido
   por 1,1 s ao Nominatim) e no importador (`cityFromNominatimReverse`, `pickNominatimAddress`).
 - A nota antiga "Nominatim bloqueia servidores do Supabase" vale para as Edge Functions (não foi conferida de novo);

@@ -12,7 +12,7 @@ Marketplace de saúde: clínicas de imagem, laboratórios e centros de diagnóst
 | Servidor da busca | Supabase Edge Function `clinicas-proximas` (Deno) | `supabase/functions/clinicas-proximas` |
 | Clínicas reais (cadastro oficial) | CNES do Ministério da Saúde, importado por cidade pela Edge Function `importar-clinicas` | `supabase/functions/importar-clinicas` |
 | Estabelecimentos do mapa | CNES no banco; Google Places API (New), se a chave estiver no servidor; OpenStreetMap (Overpass) enquanto a cidade ainda não foi importada | — |
-| CEP, cidade e endereço | ViaCEP e BrasilAPI (CEP) + Google Geocoding ou Photon (OpenStreetMap). Se o serviço de mapas do servidor não responder, o site usa a reserva (`assets/js/geo-reserva.js`): cidade já importada pelo banco do IMED, o resto pelo Nominatim (OpenStreetMap) chamado pelo navegador | — |
+| CEP, cidade e endereço | ViaCEP e BrasilAPI (CEP) + o banco do IMED (cidade já importada escrita com o estado) + Google Geocoding ou Photon e, se ele não responder, Nominatim (os dois do OpenStreetMap). Se nenhum serviço de mapas responder ao servidor, o site usa a reserva (`assets/js/geo-reserva.js`): cidade já importada pelo banco do IMED, o resto pelo Nominatim (OpenStreetMap) chamado pelo navegador | — |
 
 Páginas principais:
 
@@ -44,7 +44,7 @@ As clínicas, laboratórios, centros de diagnóstico e hospitais reais vêm do C
 1. Na busca, `clinicas-proximas` consulta `nearby_establishments` no banco e, ao mesmo tempo, chama `importar-clinicas` com a ação `garantir`. Ela descobre a cidade do ponto (geocodificação reversa no Photon) e o código IBGE (API de localidades do IBGE).
 2. Se a cidade nunca foi importada, ou se a importação tem mais de 30 dias, a importação começa em segundo plano. A busca espera no máximo 3,5 s. Enquanto isso, o site mostra o aviso "Carregando as clínicas oficiais de <cidade>", usa o OpenStreetMap e busca de novo sozinho a cada 9 s (até 4 vezes). Com raio de 3 km ou mais, as cidades vizinhas também são importadas.
 3. A importação busca os tipos 39 (diagnose e terapia), 36 (clínica especializada), 4 (policlínica), 5 e 7 (hospitais) e 62 (hospital-dia). Ela tira estabelecimentos desativados, dentistas, veterinários, estética, farmácias, óticas e serviços não médicos (fisioterapia, psicologia, nutrição etc.). Também descarta coordenadas falsas: o centro da cidade repetido, pontos fora do Brasil ou muito longe dos outros.
-4. Sem coordenada válida, o endereço é geocodificado no Photon (1 pedido por segundo, aos poucos). A distância desses aparece com `~` ("aproximada").
+4. Sem coordenada válida, o endereço é geocodificado no Photon ou, se ele não responder, no Nominatim (1 pedido por segundo, aos poucos). A distância desses aparece com `~` ("aproximada").
 5. Tabelas: `municipalities`, `establishments` (só os que têm localização são públicos) e `establishment_imports` (situação de cada cidade). Só o servidor escreve nelas.
 6. O CNES informa o turno (por exemplo "Manhã e tarde" ou "Aberto 24 horas"), não o horário exato, e não informa preço. O site mostra o turno com essa ressalva e "Preço sob consulta". O pedido de agendamento vai pela equipe do IMED (`place_source = 'cnes'`).
 
