@@ -1414,7 +1414,7 @@ site; `VERSION` do `sw.js` (arquivos novos no `CORE`); todos os testes; commit n
     forma da chave, a assinatura (`X-Imed-Signature`, 5 min) e o `Idempotency-Key` das escritas, limita o corpo a 256 KB e
     chama `agenda_api_call` com a chave secreta nova só no `apikey`. Rotas: `GET /v1/status-sincronizacao`,
     `GET /v1/disponibilidade`, `PUT /v1/ocupacao`, `POST /v1/bloqueios`, `DELETE /v1/bloqueios/{external_id}`; as de
-    agendamento e `GET /v1/eventos` respondem 501.
+    agendamento e `GET /v1/eventos` respondem 501 (depois de o banco conferir a chave; o corpo nem é lido).
   - Site: aba "Integração" na Área da clínica (`assets/js/agenda-integracao.js`, regras em `agenda-core.js`): lista com a
     saúde ("Sem sinal ainda", "Funcionando", "Atrasada", "Fora do ar"), criar com as permissões explicadas, chave numa
     caixa com "Copiar" e aviso (só na memória da página), trocar a chave em dois passos, pausar, reativar, encerrar com

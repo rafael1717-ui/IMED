@@ -109,10 +109,11 @@ test('rotas: cada endereço leva à ação certa do banco; as da fase 6.1b respo
   // a rota fixa não "vaza" de um pedido para o outro (os argumentos da disponibilidade são de cada pedido)
   assert.deepEqual(route('GET', '/agenda-api/v1/disponibilidade', q('')).kind === 'call' && route('GET', '/agenda-api/v1/disponibilidade', q('')), { kind: 'call', action: 'disponibilidade', write: false, args: {} });
   // fase 6.1b
-  assert.deepEqual(route('POST', '/agenda-api/v1/agendamentos'), { kind: 'not_implemented' });
-  assert.deepEqual(route('PATCH', '/agenda-api/v1/agendamentos/abc'), { kind: 'not_implemented' });
-  assert.deepEqual(route('POST', '/agenda-api/v1/agendamentos/abc/cancelar'), { kind: 'not_implemented' });
-  assert.deepEqual(route('GET', '/agenda-api/v1/eventos'), { kind: 'not_implemented' });
+  // (vão ao banco sem ler o corpo: ele confere a chave e responde "not_implemented")
+  assert.deepEqual(route('POST', '/agenda-api/v1/agendamentos'), { kind: 'call', action: 'agendamento_criar', write: false, args: {} });
+  assert.deepEqual(route('PATCH', '/agenda-api/v1/agendamentos/abc'), { kind: 'call', action: 'agendamento_alterar', write: false, args: {} });
+  assert.deepEqual(route('POST', '/agenda-api/v1/agendamentos/abc/cancelar'), { kind: 'call', action: 'agendamento_cancelar', write: false, args: {} });
+  assert.deepEqual(route('GET', '/agenda-api/v1/eventos'), { kind: 'call', action: 'eventos', write: false, args: {} });
   // método errado e endereço que não existe
   assert.deepEqual(route('POST', '/agenda-api/v1/ocupacao'), { kind: 'method_not_allowed', allow: 'PUT' });
   assert.deepEqual(route('GET', '/agenda-api/v1/bloqueios'), { kind: 'method_not_allowed', allow: 'POST' });

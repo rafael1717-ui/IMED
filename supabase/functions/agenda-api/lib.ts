@@ -185,12 +185,16 @@ export const idempotencyKey = (v: unknown): string | null =>
 
 /* ===== Rotas ===== */
 // Ação do banco (agenda_api_call) de cada rota. "write": escrita (pede Idempotency-Key e assinatura).
-// "bodyFrom": de onde vem o corpo mandado ao banco: do endereço (query), do corpo do pedido ou do caminho.
+// "args": o que vem do endereço (os campos da disponibilidade) ou do caminho (o código do bloqueio).
+// As rotas da fase 6.1b (agendamentos e eventos) já existem no contrato: vão ao banco como as outras, para a chave
+// ser conferida antes (chave errada → 401), e o banco responde "not_implemented" (501). O corpo delas nem é lido.
+export type Action = 'status' | 'disponibilidade' | 'ocupacao' | 'bloqueio_criar' | 'bloqueio_remover'
+  | 'agendamento_criar' | 'agendamento_alterar' | 'agendamento_cancelar' | 'eventos';
 export type Route =
-  | { kind: 'call'; action: 'status' | 'disponibilidade' | 'ocupacao' | 'bloqueio_criar' | 'bloqueio_remover'; write: boolean; args: Record<string, string> }
-  | { kind: 'not_implemented' }      // rotas da fase 6.1b: existem no contrato, ainda não no servidor
+  | { kind: 'call'; action: Action; write: boolean; args: Record<string, string> }
   | { kind: 'method_not_allowed'; allow: string }
   | { kind: 'not_found' };
+const futura = (action: Action): Route => ({ kind: 'call', action, write: false, args: {} });
 
 // O caminho dentro da função: "/v1/..." (o que vem antes, "/functions/v1/agenda-api" ou "/agenda-api", sai).
 export function apiPath(pathname: string): string | null {
@@ -213,8 +217,8 @@ const ROTAS: Record<string, Record<string, Route>> = {
   '/v1/disponibilidade': { GET: { kind: 'call', action: 'disponibilidade', write: false, args: {} } },
   '/v1/ocupacao': { PUT: { kind: 'call', action: 'ocupacao', write: true, args: {} } },
   '/v1/bloqueios': { POST: { kind: 'call', action: 'bloqueio_criar', write: true, args: {} } },
-  '/v1/agendamentos': { POST: { kind: 'not_implemented' } },
-  '/v1/eventos': { GET: { kind: 'not_implemented' } },
+  '/v1/agendamentos': { POST: futura('agendamento_criar') },
+  '/v1/eventos': { GET: futura('eventos') },
 };
 export function route(method: string, pathname: string, query?: URLSearchParams): Route {
   const p = apiPath(pathname);
@@ -244,7 +248,7 @@ export function route(method: string, pathname: string, query?: URLSearchParams)
   mm = /^\/v1\/agendamentos\/([^/]+)(\/cancelar)?$/.exec(p);
   if (mm) {
     const quer = mm[2] ? 'POST' : 'PATCH';
-    return m === quer ? { kind: 'not_implemented' } : { kind: 'method_not_allowed', allow: quer };
+    return m === quer ? futura(mm[2] ? 'agendamento_cancelar' : 'agendamento_alterar') : { kind: 'method_not_allowed', allow: quer };
   }
   return { kind: 'not_found' };
 }

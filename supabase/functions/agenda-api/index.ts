@@ -23,7 +23,7 @@
 //   POST   /v1/bloqueios                     cria um bloqueio (bloqueios:escrever)
 //   DELETE /v1/bloqueios/{external_id}       tira o bloqueio criado por esta integração
 //   POST /v1/agendamentos, PATCH /v1/agendamentos/{id}, POST /v1/agendamentos/{id}/cancelar e GET /v1/eventos:
-//                                            501 (ficam para a fase 6.1b)
+//                                            501 (ficam para a fase 6.1b; a chave é conferida antes, o corpo não é lido)
 // Códigos: 200 ok · 401 chave ausente, errada ou revogada, ou assinatura que não confere · 403 integração pausada ou
 // sem a permissão · 404 · 409 foto antiga, chave de repetição reaproveitada, horário com paciente · 413 corpo grande
 // · 415 não é JSON · 422 campo inválido · 429 muitos pedidos (Retry-After) · 501 · 500 (sem detalhe).
@@ -61,7 +61,6 @@ Deno.serve(async (req) => {
     noteRefusal(recusas, ip, agora);
     return json({ status: 'unauthorized' }, 401);
   }
-  if (r.kind === 'not_implemented') return json({ status: 'not_implemented' }, 501);
 
   let body: Record<string, unknown> = r.args;
   let idem: string | null = null;
