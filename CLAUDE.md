@@ -134,10 +134,17 @@ Dr. Rafael Pereira Barreto Silva, médico, **CRM-SP 266930**, dono e responsáve
   não consegue, o próprio site resolve (`assets/js/geo-reserva.js`): cidade já importada pelo banco do IMED; o resto
   pelo Nominatim (OpenStreetMap) chamado pelo navegador; privacidade atualizada; sw `imed-v44`. Detalhes em
   `memory/context/arquitetura.md` ("reserva sem o servidor").
-- 09/12 (**só no código; produção igual**): ramo `ci/chaves-funcoes` — as três Edge Functions com as **chaves novas do
-  Supabase** (as antigas param no fim de 2026) e com os mapas sem depender só do Photon (cidade pelo banco, Nominatim
-  como segundo serviço, também no importador). Ramos `ci/agenda-5-3` (avisos) e `ci/minha-saude-1` atualizados sobre
-  a `main` (migrações provisórias `20261117220000_agenda_avisos` e `20261117230000_ws_minha_saude`).
+- 09 a 11/12 (no ar; o dono escreveu "publica" e aprovou cada uma na tela): **as três Edge Functions com as chaves novas
+  do Supabase** (as antigas param no fim de 2026) — `importar-clinicas` v9 (09/12), `clinicas-proximas` v9 e `link-admin`
+  v5 (11/12), todas com `verify_jwt` desligado (conferem a chave no próprio código). O que subiu é igual ao arquivo
+  testado (md5), menos 2 linhas do `importar-clinicas/lib.ts` (mesmo intervalo de acentos, escrito de outro jeito);
+  cópia exata e a volta em `supabase/implantado/` (README). Conferido na produção: as três respondem com a chave
+  "nova"; "Campinas, SP" sai pelo banco do IMED; origem estranha 403; sem chave 401/403; Actions "Chaves do Supabase"
+  com `depois_do_deploy`. **Mapas no servidor:** o Photon e o Nominatim recusam (403) os servidores do Supabase; a busca
+  por cidade sai pelo banco e por endereço, pelo navegador (`geo-reserva.js`); o **importador não descobre a cidade de
+  um ponto novo nem localiza endereço** (247 locais sem coordenada parados) até haver outro serviço (pendência abaixo);
+  sw `imed-v45`. Ramos `ci/agenda-5-3` (avisos), `ci/minha-saude-1` e `ci/agenda-6-1` (integração 6.1a) esperam cada um
+  o seu "pode publicar" (migrações provisórias `20261117220000_agenda_avisos` e `20261117230000_ws_minha_saude`).
 - 09/12 (só documentos): **fase 7 da agenda, o que não depende do dono** — roteiro de operação para a recepção e para a
   equipe do IMED (`memory/projects/imed-agenda-operacao.md`, com a lista de conferência antes de ligar a clínica piloto) e
   rascunho técnico do pacote LGPD para o advogado (`memory/projects/imed-agenda-lgpd.md`: inventário dos dados, riscos,
@@ -145,7 +152,8 @@ Dr. Rafael Pereira Barreto Silva, médico, **CRM-SP 266930**, dono e responsáve
 - **Próximo:** clínica piloto (Dimaze) na agenda nova; pagamento (ramos `ci/pagamento-p1` e `-p2a`); ligar o site novo (pendências abaixo); fases do iMed Agenda acima; Turnstile e TURN; domínio próprio antes do 1º documento real.
 
 ## Pendências que dependem do Dr. Rafael
-- **Chaves novas do Supabase (prazo: 31/12/2026):** dar o "pode publicar" das três funções do ramo `ci/chaves-funcoes` (`importar-clinicas` → `clinicas-proximas` → `link-admin`), ficando na tela para aprovar; uns dias depois, desligar as chaves antigas no painel do Supabase (Settings → API Keys).
+- **Chaves novas do Supabase (prazo: 31/12/2026):** as três funções já estão no ar com as chaves novas (11/12). Falta só **desligar as chaves antigas** no painel do Supabase (Settings → API Keys), uns dias depois, avisando o Claude para repetir a conferência.
+- **Mapas do importador:** os dois serviços gratuitos (Photon e Nominatim) recusam o servidor. Decidir: chave do Google Maps (tem custo) ou uma rota gratuita pelo banco (precisa de migração aprovada). Até lá, cidade nova só entra pela fila e endereço sem coordenada fica parado; para o paciente nada quebra.
 - **Site novo (10/11), nesta ordem:** (1) ~~ligar o GitHub Pages~~ feito (o site responde no endereço novo, conferido em 12/11); (2) Supabase → Authentication → URL Configuration: Site URL `https://rafael1717-ui.github.io/IMED/` e, em Redirect URLs, `https://rafael1717-ui.github.io/IMED/**` (sem isso a entrada por link e "Esqueci a senha" não voltam para o site novo); (3) ~~publicar as Edge Functions com as origens nova e antiga~~ feito em 11/11 (`clinicas-proximas` v8, `link-admin` v3); (4) domínio próprio (um comando: `node scripts/trocar-endereco.mjs https://dominio/`).
 - **iMed Agenda 4.4** (no ar): decidir quem da equipe recebe papel (decisão 21) e se as telas abrem para quem não é
   admin (4.4-a); quando sair a portaria federal dos feriados de 2027 (fim de dezembro), conferir com os 13 lançados.
@@ -160,7 +168,7 @@ Dr. Rafael Pereira Barreto Silva, médico, **CRM-SP 266930**, dono e responsáve
 - Comprar domínio (ex.: imed.com.br; dá para ver na Hostinger) → `node scripts/trocar-endereco.mjs https://dominio/` (README, "Trocar o endereço do site").
 - Cobrança pelo site: abrir conta num meio de pagamento (Mercado Pago, Asaas…); até lá, o painel de gestão registra as cobranças feitas por fora.
 - Número de WhatsApp do IMED → `whatsapp` em `assets/js/config.js`.
-- **E-mail do Supabase Auth parado** (SMTP com Resend sem domínio verificado: todo link por e-mail dá erro 500; sem SMTP próprio, só 2 e-mails/h): verificar um domínio no Resend (ou usar outro SMTP) e configurar em Authentication → SMTP; Auth → URL Configuration: Site URL ainda é `http://localhost:3000` → trocar pelo endereço do site e conferir que `definir-senha.html` está nos Redirect URLs. Até lá, a equipe entra com e-mail e senha; quem perdeu a senha pede o link de uso único (função `link-admin` v4, `site_link`; SQL em `supabase/functions/link-admin/index.ts`), que não depende dessa configuração.
+- **E-mail do Supabase Auth parado** (SMTP com Resend sem domínio verificado: todo link por e-mail dá erro 500; sem SMTP próprio, só 2 e-mails/h): verificar um domínio no Resend (ou usar outro SMTP) e configurar em Authentication → SMTP; Auth → URL Configuration: Site URL ainda é `http://localhost:3000` → trocar pelo endereço do site e conferir que `definir-senha.html` está nos Redirect URLs. Até lá, a equipe entra com e-mail e senha; quem perdeu a senha pede o link de uso único (função `link-admin` v5, `site_link`; SQL em `supabase/functions/link-admin/index.ts`), que não depende dessa configuração.
 - Ligar "Leaked password protection" em Authentication → Attack protection (aviso do advisor de segurança, agora que há entrada com senha).
 - Aprovar quando o Supabase pedir confirmação de SQL (o tempo esgota se ninguém responde).
 - Segurança: manter "Confirm email" ligado; depois de o sócio (mohamad) entrar com a senha, rodar `select * from private.vincular_admin();` (o dono já está vinculado); 2FA no Supabase e no GitHub; backup (plano Pro, custo).
