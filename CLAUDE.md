@@ -155,6 +155,15 @@ Dr. Rafael Pereira Barreto Silva, médico, **CRM-SP 266930**, dono e responsáve
   (`avisos.envio_ligado` = 0: o aviso vencido fica "sem canal", nunca "enviado"); função `agenda-saida` só na fonte
   (e-mail pelo Resend, texto sem exame nem dado de saúde); bloco "Avisos e lembretes" no painel da clínica, lista no
   detalhe do agendamento e quadro na central (Parâmetros); sw `imed-v46` no ramo. Detalhes e escolhas 5.3-a…f na arquitetura (§14).
+- 14/11, atualizado sobre a `main` em 11/12 (ramo `ci/minha-saude-1`, **não publicado**; Banco e Testes verdes no GitHub): **Minha Saúde, etapa 1** —
+  `minha-saude.html` (`minha-saude.js` + `minha-saude-core.js` + `minha-saude.css`; `noindex`, sem contador de visitas):
+  agendamentos deste aparelho, teleconsultas e documentos (PDF assinado, "Conferir autenticidade") e "Na minha conta".
+  Migração provisória `20261117230000_ws_minha_saude` (`prontuario.saude_vinculos` + 5 funções `saude_*`; só aditiva,
+  volta, pgTAP `520_minha_saude.sql`): o paciente logado **guarda na conta** uma consulta que já abre pelo aparelho e a
+  vê em outro aparelho (só data, médico e documentos emitidos; nunca anotação do médico). **Guardar nasce desligado**
+  (`saude_guardar` em `private.app_settings`) até o advogado responder; documentos pela conta pedem entrada há menos de
+  12 h; a página fecha os documentos depois de 30 min parada; `signOutAll` no `auth.js`; sw `imed-v46` no ramo. Escolhas MS1-a…g
+  e o que fica para a etapa 2 em `memory/projects/imed-workspace-arquitetura.md` (§6.5.1).
 - **Próximo:** clínica piloto (Dimaze) na agenda nova; pagamento (ramos `ci/pagamento-p1` e `-p2a`); ligar o site novo (pendências abaixo); fases do iMed Agenda acima; Turnstile e TURN; domínio próprio antes do 1º documento real.
 
 ## Pendências que dependem do Dr. Rafael
@@ -173,6 +182,9 @@ Dr. Rafael Pereira Barreto Silva, médico, **CRM-SP 266930**, dono e responsáve
   consentimento da marcação cobre o e-mail de lembrete (5.3-d).
 - **iMed Agenda 4.2, parte 2** (`supabase/migrations/20261117210000_agenda_leitura_parte_2.sql`): autorizar o fechamento da leitura direta (a clínica passa a ler pedidos, horários e bloqueios só pelas funções, com registro de quem leu) uns dias depois de usar a aba Agenda do painel e confirmar que está tudo certo. Nada é apagado; tem volta própria.
 - **Valores da teleconsulta e Receita** (no ar desde 17/11): levar ao advogado a divisão R$ 70 / R$ 35 (art. 59 do Código de Ética Médica) antes de cobrar de paciente, e o texto do aviso da lista de controle da receita.
+- **Minha Saúde, etapa 1** (ramo `ci/minha-saude-1`): dizer "pode publicar" para a página entrar no site (com o dono na
+  tela para aprovar a migração); "guardar na conta" só é ligado depois de o advogado dizer se o termo de hoje cobre
+  (perguntas em `memory/projects/imed-workspace-arquitetura.md`, §6.5.1).
 - Razão social e CNPJ do IMED → `sobre.html` (hoje "em atualização"). Termos de uso: pedir revisão de um advogado; levar a ele o rascunho `memory/projects/imed-agenda-lgpd.md` (as 10 perguntas do fim).
 - Comprar domínio (ex.: imed.com.br; dá para ver na Hostinger) → `node scripts/trocar-endereco.mjs https://dominio/` (README, "Trocar o endereço do site").
 - Cobrança pelo site: abrir conta num meio de pagamento (Mercado Pago, Asaas…); até lá, o painel de gestão registra as cobranças feitas por fora.
