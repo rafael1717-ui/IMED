@@ -138,6 +138,10 @@ Dr. Rafael Pereira Barreto Silva, médico, **CRM-SP 266930**, dono e responsáve
   Supabase** (as antigas param no fim de 2026) e com os mapas sem depender só do Photon (cidade pelo banco, Nominatim
   como segundo serviço, também no importador). Ramos `ci/agenda-5-3` (avisos) e `ci/minha-saude-1` atualizados sobre
   a `main` (migrações provisórias `20261117220000_agenda_avisos` e `20261117230000_ws_minha_saude`).
+- 09/12 (só documentos): **fase 7 da agenda, o que não depende do dono** — roteiro de operação para a recepção e para a
+  equipe do IMED (`memory/projects/imed-agenda-operacao.md`, com a lista de conferência antes de ligar a clínica piloto) e
+  rascunho técnico do pacote LGPD para o advogado (`memory/projects/imed-agenda-lgpd.md`: inventário dos dados, riscos,
+  prazos de guarda, pontos do contrato com as clínicas e 10 perguntas).
 - **Próximo:** clínica piloto (Dimaze) na agenda nova; pagamento (ramos `ci/pagamento-p1` e `-p2a`); ligar o site novo (pendências abaixo); fases do iMed Agenda acima; Turnstile e TURN; domínio próprio antes do 1º documento real.
 
 ## Pendências que dependem do Dr. Rafael
@@ -152,7 +156,7 @@ Dr. Rafael Pereira Barreto Silva, médico, **CRM-SP 266930**, dono e responsáve
   log e o painel se vira com a consulta periódica).
 - **iMed Agenda 4.2, parte 2** (`supabase/migrations/20261117210000_agenda_leitura_parte_2.sql`): autorizar o fechamento da leitura direta (a clínica passa a ler pedidos, horários e bloqueios só pelas funções, com registro de quem leu) uns dias depois de usar a aba Agenda do painel e confirmar que está tudo certo. Nada é apagado; tem volta própria.
 - **Valores da teleconsulta e Receita** (no ar desde 17/11): levar ao advogado a divisão R$ 70 / R$ 35 (art. 59 do Código de Ética Médica) antes de cobrar de paciente, e o texto do aviso da lista de controle da receita.
-- Razão social e CNPJ do IMED → `sobre.html` (hoje "em atualização"). Termos de uso: pedir revisão de um advogado.
+- Razão social e CNPJ do IMED → `sobre.html` (hoje "em atualização"). Termos de uso: pedir revisão de um advogado; levar a ele o rascunho `memory/projects/imed-agenda-lgpd.md` (as 10 perguntas do fim).
 - Comprar domínio (ex.: imed.com.br; dá para ver na Hostinger) → `node scripts/trocar-endereco.mjs https://dominio/` (README, "Trocar o endereço do site").
 - Cobrança pelo site: abrir conta num meio de pagamento (Mercado Pago, Asaas…); até lá, o painel de gestão registra as cobranças feitas por fora.
 - Número de WhatsApp do IMED → `whatsapp` em `assets/js/config.js`.
