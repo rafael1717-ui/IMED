@@ -1444,6 +1444,69 @@ site; `VERSION` do `sw.js` (arquivos novos no `CORE`); todos os testes; commit n
 - **6.1 API.** `<ts>_agenda_integracao` (integrações, chaves em hash, `external_refs` com lápide, `sync_events`,
   `snapshot_seq`, autoridade por recurso, `occupancy.external_ref_id`, saúde, reconciliação), Edge Function `agenda-api`
   (`index.ts`, `lib.ts`, `lib.test.ts`), aba "Integração" no painel (chave mostrada uma vez, saúde, eventos). Teste: 10.
+- **6.1a Fundação da API (feita em 09/12/2026 no ramo `ci/agenda-6-1`; só no código, nada na produção).** A clínica cria
+  a integração no painel, recebe a chave uma vez e o sistema dela passa a avisar os horários ocupados, criar e tirar
+  bloqueios e ler os horários livres. Nenhum dado de paciente entra nem sai por aqui.
+  - Banco: `20261209180000_agenda_integracao` (nome provisório; só acréscimo, com volta e na lista
+    `PENDENTES_NA_PRODUCAO`). Tabelas `agenda.integrations` (prefixo + `sha256` do segredo, segunda chave para a troca),
+    `external_refs` (com lápide), `sync_events` (só contagens e códigos: um CHECK limita as chaves do `payload`) e
+    `snapshot_seq`; colunas `resources.authority`/`integration_id` e `occupancy.external_ref_id`. Porta única
+    `agenda_api_call(p_prefix, p_secret_hash, p_action, p_body, p_idem)` (só service_role) com as ações `status`,
+    `disponibilidade`, `ocupacao`, `bloqueio_criar` e `bloqueio_remover`. Painel: `agenda_integration_list`,
+    `agenda_integration_create`, `agenda_integration_rotate`, `agenda_integration_rotate_finish`,
+    `agenda_integration_set_status` e `agenda_resource_authority_set` (permissão `integracao.gerenciar`: dono(a) e equipe
+    do IMED). Cron `imed-agenda-integracao-retencao` (todo dia, 03:47 UTC: apaga `sync_events` com mais de 90 dias).
+  - Função `agenda-api` (`index.ts`, `lib.ts`, `lib.test.ts`; `verify_jwt = false`, sem CORS, sem registro): confere a
+    forma da chave, a assinatura (`X-Imed-Signature`, 5 min) e o `Idempotency-Key` das escritas, limita o corpo a 256 KB e
+    chama `agenda_api_call` com a chave secreta nova só no `apikey`. Rotas: `GET /v1/status-sincronizacao`,
+    `GET /v1/disponibilidade`, `PUT /v1/ocupacao`, `POST /v1/bloqueios`, `DELETE /v1/bloqueios/{external_id}`; as de
+    agendamento e `GET /v1/eventos` respondem 501 (depois de o banco conferir a chave; o corpo nem é lido).
+  - Site: aba "Integração" na Área da clínica (`assets/js/agenda-integracao.js`, regras em `agenda-core.js`): lista com a
+    saúde ("Sem sinal ainda", "Funcionando", "Atrasada", "Fora do ar"), criar com as permissões explicadas, chave numa
+    caixa com "Copiar" e aviso (só na memória da página), trocar a chave em dois passos, pausar, reativar, encerrar com
+    confirmação, "Quem manda em cada horário" por aparelho, sala ou profissional e os últimos 20 pedidos (data, ação e
+    resultado). Banco sem as funções: "Em breve". `sw.js` v46. A central ganhou os nomes das ações novas na Auditoria.
+  - Testes: pgTAP `600_integracao.sql` (134 afirmações: estrutura, chave só em hash, recusas, permissões, troca de chave,
+    foto com sequência, repetição, colisão com agendamento, lápide, `agenda_book` recusado em horário espelhado,
+    bloqueios, isolamento entre clínicas, limite por minuto, volta ao IMED, retenção); `lib.test.ts` (8 testes);
+    `agenda-core.test` (+1); `e2e-agenda-config` (+2 cenários, 360 px); `e2e-a11y` (+2 estados); `chaves.test` e
+    `gestao.test` cobrem a função e as ações novas.
+  - Escolhas onde o desenho era ambíguo (o dono pode mudar): **6.1-a** o rótulo `prod`/`teste` da chave é só um rótulo:
+    as duas mexem na agenda de verdade da clínica (a tela diz isso); **6.1-b** prefixo desconhecido, segredo errado e
+    integração encerrada dão a mesma resposta (401) e nada é gravado; pausada dá 403; **6.1-c** limite de 120 pedidos
+    por minuto por integração (no banco) e, na função, 20 recusas por minuto por IP; **6.1-d** as escritas de uma
+    integração entram uma de cada vez e toda escrita (inclusive o DELETE) pede `Idempotency-Key`; erro inesperado
+    libera a chave de repetição e responde 500 sem detalhe; **6.1-e** a ordem das fotos é só o número de sequência
+    (`seq`); cada linha tem de caber na janela da foto e só sai o que está inteiro dentro dela; **6.1-f** espelho só em
+    item que atende uma pessoa por vez; **6.1-g** linha da foto que bate em agendamento, "só ocupar" ou bloqueio do
+    IMED é pulada, volta em `conflicts` e abre um conflito `divergencia_externa` só com ids; o agendamento do IMED não
+    é desfeito sozinho; **6.1-h** horário da API sempre com fuso (`Z` ou `±hh:mm`); motivo do bloqueio é um código,
+    nunca texto livre; **6.1-i** passar um item ao sistema da clínica é recusado se ele tem agendamento futuro do
+    IMED; devolver ao IMED é sempre aceito e os horários espelhados futuros viram "só ocupar"; **6.1-j** encerrar a
+    integração não devolve os itens sozinho (a tela avisa e o(a) dono(a) devolve cada um); **6.1-k** até 5
+    integrações não encerradas por clínica, nome sem repetição; pedir a troca de novo substitui a segunda chave;
+    **6.1-l** a retenção tem cron próprio, sem mexer em `agenda_manutencao`; **6.1-m** a volta da migração apaga os
+    horários espelhados (está escrito no cabeçalho dela); **6.1-n** a assinatura cobre `"<t>.<corpo>"` como no §8 (no
+    DELETE o corpo é vazio: o caminho não entra na assinatura); **6.1-o** a permissão `agendamentos:escrever` existe no
+    banco, mas a tela ainda não oferece.
+  - Ficaram para a **6.1b**: as rotas de agendamento (`POST`/`PATCH`/cancelar) e a reserva em item externo; "o externo
+    vence" (desfazer sozinho a marcação do IMED que bate no evento externo, com aviso ao paciente); `GET /v1/eventos` e
+    os webhooks de saída (fila `outbox`, regras contra SSRF); reconciliação diária; tirar da venda o item cuja integração
+    está atrasada ou fora do ar e os alertas de saúde na central (6.2) e por e-mail; impedir que um item externo passe
+    a atender mais de uma pessoa; limite por IP medido no gateway.
+  - Revisão de 11/12 (leitura da função, da porta `agenda_api_call`, das funções do painel e das permissões; Banco e
+    Testes verdes): sem achado que impeça. Pontos anotados: (1) o limite de recusas por IP usa o primeiro endereço do
+    `X-Forwarded-For`, que quem chama pode escrever: serve de freio, não de barreira, e alguém poderia segurar por 1
+    minuto o IP de uma clínica; resolver na 6.1b com o limite no gateway (ou `cf-connecting-ip`, depois de conferir o
+    que o Supabase entrega); (2) a assinatura não cobre o caminho nem o `Idempotency-Key` (6.1-n): quem captura um
+    pedido já tem a chave, então o ganho é só a integridade do corpo; (3) `auth.role() = 'service_role'` com a chave secreta nova: na produção, em 11/12, a função
+    `check_internal_token` (só do `service_role`) respondeu às funções publicadas com a chave nova, ou seja, o pedido
+    chega ao banco com esse papel; mesmo assim, a primeira chamada de `GET /v1/status-sincronizacao` depois de
+    publicar confirma; (4) nenhuma outra migração pendente (5.3, Minha Saúde, 4.2 parte 2) mexe
+    em `private.agenda_audit`, `private.agenda_write_guard` nem em `occupancy_kind_busy_ck`: a ordem entre elas é livre.
+  - Publicar (com a aprovação do dono, nesta ordem): aplicar `agenda_integracao` (os passos do `banco.yml`), publicar a
+    função (`supabase functions deploy agenda-api --no-verify-jwt --project-ref pyoqiecupxhdzigjudyd`) e, por último, o
+    site. O site novo com o banco antigo só mostra "Em breve" na aba.
 - **6.2 Central:** monitor de integrações, eventos de sincronização e novas tentativas.
 - **6.3 Conectores homologados:** só com documentação, contrato e credenciais reais do fornecedor (dono).
 

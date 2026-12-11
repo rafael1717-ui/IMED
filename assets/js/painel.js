@@ -12,6 +12,7 @@ import * as T from './confianca.js';
 import * as V from './estatisticas.js';
 import * as A from './agenda-core.js';
 import { renderConfig, renderTeam, loadMyInvites, myInvitesHtml, acceptInvite } from './agenda-config.js';
+import { renderIntegration } from './agenda-integracao.js';
 import { startClinicWatcher } from './tempo-real.js';
 
 // Situações no filtro "Mostrar": a clínica vê também as da agenda (4.2); os pedidos ao IMED só têm as 5 de sempre.
@@ -344,7 +345,7 @@ function selectTab(id, focus) {
 function renderTab() {
   const p = $('#panel');
   p.onclick = null; p.oninput = null; p.onchange = null; p.onsubmit = null; p.onkeydown = null;
-  ({ pedidos: tabRequests, agenda: tabAgenda, config: tabConfig, equipe: (x) => renderTeam(x, ctxOf(clinic())), dados: tabData, exames: tabExams, cadastros: tabClaims, concierge: tabConcierge, mensagens: tabMessages, avisos: tabReports, visitas: tabVisits })[state.tab](p);
+  ({ pedidos: tabRequests, agenda: tabAgenda, config: tabConfig, equipe: (x) => renderTeam(x, ctxOf(clinic())), integracao: (x) => renderIntegration(x, ctxOf(clinic())), dados: tabData, exames: tabExams, cadastros: tabClaims, concierge: tabConcierge, mensagens: tabMessages, avisos: tabReports, visitas: tabVisits })[state.tab](p);
 }
 
 // ---------- pedidos (clínica e IMED) ----------

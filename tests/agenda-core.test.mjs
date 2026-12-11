@@ -18,13 +18,16 @@ test('papéis: permissões espelham agenda.role_permissions da migração', () =
 
 test('abas por permissão (4.2: Agenda para quem vê a agenda; a configuração em "Configurar agenda")', () => {
   const todas = ['pedidos', 'agenda', 'config', 'dados', 'exames', 'equipe'];
-  assert.deepEqual(A.clinicTabs(A.permsOf('owner')), todas);
-  assert.deepEqual(A.clinicTabs(A.permsOf('manager')), todas);
+  // fase 6.1a: a aba Integração é só de quem pode mexer na integração (dono(a) e equipe do IMED), depois da Equipe
+  const comIntegracao = [...todas, 'integracao'];
+  assert.deepEqual(A.clinicTabs(A.permsOf('owner')), comIntegracao);
+  assert.deepEqual(A.clinicTabs(A.permsOf('manager')), todas, 'o gestor não vê a Integração');
   assert.deepEqual(A.clinicTabs(A.permsOf('reception')), ['pedidos', 'agenda']);
   assert.deepEqual(A.clinicTabs(A.permsOf('staff')), ['pedidos', 'agenda']);
   assert.deepEqual(A.clinicTabs(A.permsOf('professional')), ['agenda'], 'o profissional vê a própria agenda');
   assert.deepEqual(A.clinicTabs(A.permsOf('finance')), []);
-  assert.deepEqual(A.clinicTabs(undefined, true), todas, 'equipe do IMED vê tudo');
+  assert.deepEqual(A.clinicTabs(undefined, true), comIntegracao, 'equipe do IMED vê tudo');
+  assert.equal(A.TAB_LABEL.integracao, 'Integração');
   assert.deepEqual(A.clinicTabs(undefined), []);
   assert.equal(A.TAB_LABEL.config, 'Configurar agenda');
   assert.equal(A.defaultTab(todas, true), 'agenda', 'agenda ativa: abre na Agenda');
@@ -540,4 +543,65 @@ test('revisão 4.3: "Precisa de atenção" diz quando o número é só dos 100 p
   assert.deepEqual(A.periodRange('hoje', '2026-11-20', '2026-11-04'), { from: '2026-11-04', to: '2026-11-04' });
   assert.deepEqual(A.periodRange('30d', '2026-11-20', '2026-11-04'), { from: '2026-10-06', to: '2026-11-04' });
   assert.ok(A.periodRange('custom', '', '2026-11-04', { from: '2026-11-10', to: '2026-11-01' }).error);
+});
+
+test('integração (6.1a): saúde, permissões, resultado dos pedidos e conferência do formulário em palavras simples', () => {
+  // saúde: pausada e encerrada vêm antes do sinal; código desconhecido nunca vira "Funcionando"
+  assert.equal(A.integHealth({ status: 'ativa', health: 'sem_sinal' }).text, 'Sem sinal ainda');
+  assert.deepEqual([A.integHealth({ status: 'ativa', health: 'ok' }).text, A.integHealth({ status: 'ativa', health: 'ok' }).cls], ['Funcionando', 'bd-ok']);
+  assert.deepEqual([A.integHealth({ status: 'ativa', health: 'atrasada' }).text, A.integHealth({ status: 'ativa', health: 'atrasada' }).cls], ['Atrasada', 'bd-warn']);
+  assert.deepEqual([A.integHealth({ status: 'ativa', health: 'fora' }).text, A.integHealth({ status: 'ativa', health: 'fora' }).cls], ['Fora do ar', 'bd-err']);
+  assert.equal(A.integHealth({ status: 'pausada', health: 'ok' }).text, 'Pausada');
+  assert.equal(A.integHealth({ status: 'revogada', health: 'ok' }).text, 'Encerrada');
+  assert.equal(A.integHealth({ status: 'ativa', health: 'novo_codigo' }).text, 'Sem sinal ainda');
+  assert.equal(A.integHealth(null).text, 'Sem sinal ainda');
+  for (const h of ['sem_sinal', 'ok', 'atrasada', 'fora']) assert.ok(A.integHealth({ status: 'ativa', health: h }).help.length > 20, `explicação de ${h}`);
+  // permissões: as 4 que a API atende hoje entram no formulário; a de agendamentos tem nome, mas não é oferecida
+  assert.deepEqual(A.INTEG_SCOPES.map(([id]) => id), ['status:ler', 'disponibilidade:ler', 'ocupacao:espelhar', 'bloqueios:escrever']);
+  assert.equal(A.integScopeLabel('ocupacao:espelhar'), 'Avisar os horários ocupados');
+  assert.match(A.integScopeLabel('agendamentos:escrever'), /em breve/);
+  assert.equal(A.integScopeLabel('outra:coisa'), 'outra:coisa');
+  assert.equal(A.integScopesText(['ocupacao:espelhar', 'status:ler']), 'ver se a ligação está funcionando; avisar os horários ocupados', 'na ordem do formulário');
+  assert.equal(A.integScopesText(['agendamentos:escrever', 'bloqueios:escrever']), 'criar e tirar bloqueios; marcar, remarcar e cancelar (em breve)');
+  assert.equal(A.integScopesText(null), '');
+  assert.equal(A.integEnvLabel('producao'), 'Uso de verdade');
+  assert.equal(A.integEnvLabel('teste'), 'Teste');
+  // a chave nunca aparece inteira depois de criada: só o começo
+  assert.equal(A.integKeyHint({ environment: 'producao', key_prefix: '0a1b2c3d' }), 'imed_prod_0a1b2c3d_…');
+  assert.equal(A.integKeyHint({ environment: 'teste', key_prefix: '0a1b2c3d' }), 'imed_teste_0a1b2c3d_…');
+  assert.equal(A.integKeyHint({}), '');
+  // pedidos: ação e resultado em palavras; código novo não quebra a tela
+  assert.equal(A.integActionLabel('ocupacao'), 'Avisou os horários ocupados');
+  assert.equal(A.integActionLabel('coisa_nova'), 'Outro pedido');
+  assert.deepEqual(A.integResult('aplicado'), { text: 'Feito', cls: 'bd-ok' });
+  assert.deepEqual(A.integResult('erro'), { text: 'Não foi feito', cls: 'bd-err' });
+  assert.equal(A.integResult('ignorado_antigo').cls, 'bd-warn');
+  assert.deepEqual(A.integResult('x'), { text: 'Outro resultado', cls: '' });
+  assert.equal(A.integErrorText('stale_snapshot'), 'chegou uma informação mais antiga que a última recebida');
+  assert.equal(A.integErrorText('P0001'), 'erro inesperado');
+  assert.equal(A.integErrorText(null), '');
+  // resumo das 24 horas: sem pedido, nada (nenhum zero inventado)
+  assert.equal(A.integDaySummary({}), '');
+  assert.equal(A.integDaySummary(null), '');
+  assert.equal(A.integDaySummary({ aplicado: 1 }), 'Últimas 24 horas: 1 pedido.');
+  assert.equal(A.integDaySummary({ aplicado: 40, erro: 1, conflito: 2, ignorado_antigo: 3 }), 'Últimas 24 horas: 46 pedidos (1 não foi feito, 2 com conflito, 3 com informação antiga).');
+  assert.equal(A.integDaySummary({ erro: 2, aplicado: 'x', duplicado: -4 }), 'Últimas 24 horas: 2 pedidos (2 não foram feitos).');
+  // formulário
+  assert.deepEqual(A.integErrors('Sistema da clínica', 'teste', ['status:ler']), { name: '', environment: '', scopes: '' });
+  assert.ok(A.integErrors(' a ', 'teste', ['status:ler']).name);
+  assert.ok(A.integErrors('x'.repeat(81), 'teste', ['status:ler']).name);
+  assert.ok(A.integErrors('Sistema', '', ['status:ler']).environment);
+  assert.ok(A.integErrors('Sistema', 'teste', []).scopes);
+  assert.ok(A.integErrors('Sistema', 'teste', ['agendamentos:escrever']).scopes, 'a permissão de agendamentos ainda não é oferecida');
+  assert.ok(A.integErrors('Sistema', 'teste', null).scopes);
+  // quem pode mandar no horário de um item: integração não encerrada e com a permissão de avisar os ocupados
+  assert.equal(A.integCanMirror({ status: 'ativa', scopes: ['ocupacao:espelhar'] }), true);
+  assert.equal(A.integCanMirror({ status: 'pausada', scopes: ['status:ler', 'ocupacao:espelhar'] }), true);
+  assert.equal(A.integCanMirror({ status: 'revogada', scopes: ['ocupacao:espelhar'] }), false);
+  assert.equal(A.integCanMirror({ status: 'ativa', scopes: ['status:ler'] }), false);
+  assert.equal(A.integCanMirror(null), false);
+  // todo status das funções novas tem texto próprio
+  for (const st of ['limit_reached', 'name_taken', 'revoked', 'no_rotation', 'scope_missing', 'capacity_not_supported']) {
+    assert.notEqual(A.statusText(st), A.statusText('status_que_nao_existe'), `texto de ${st}`);
+  }
 });

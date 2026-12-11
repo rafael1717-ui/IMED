@@ -269,6 +269,12 @@ main[tabindex="-1"]:focus{outline:none}
 .ac-roles>div{padding:10px 12px;border-radius:12px;background:var(--bg2);border:1px solid var(--line)}
 .ac-roles dt{font-weight:700;color:var(--ink)}
 .ac-roles dd{color:var(--text);font-size:14px}
+/* Integração com o sistema da clínica (fase 6.1a): a chave mostrada uma vez só e as permissões com explicação */
+.ig-key{border-color:var(--gold-d)}
+.ig-key input{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:14px}
+.ig-scopes{display:grid;gap:10px}
+.ig-scopes small{display:block;color:var(--muted);font-size:13px;margin-top:2px}
+.ac-list small.ig-alerta{color:var(--gold-d);font-weight:600}
 #myInvites .ac-list>li{background:var(--primary-s);border-color:var(--conta-sel-borda,#B9DCE7)}
 @media (max-width:760px){.ac-g5{grid-template-columns:repeat(2,minmax(0,1fr))}.ac-g5>.cl-field:nth-child(2){grid-column:1/-1}.ac-g4{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:560px){.ac-sum{grid-template-columns:minmax(0,1fr)}.ac-hrow{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.ac-hrow .ac-tag{grid-column:1/-1;justify-self:start}.ac-hrow>.btn{grid-column:1/-1;justify-self:start}.ac-dbtn{margin-left:0}.ac-hrow input[type=time]{padding:10px 8px}.ac-mrow{width:100%}.ac-mrow select{flex:1 1 100%}.ac-right{margin-left:0}.ac-mode.ac-off{padding-left:14px}}

@@ -222,6 +222,7 @@ const BLOCKS = [{ id: 'bbbbbbbb-0000-4000-8000-000000000001', clinic_id: C1, sta
 const AG_TODAY = spDay(0);
 const agAt = (hhmm, day = AG_TODAY) => new Date(`${day}T${hhmm}:00-03:00`).toISOString();
 const AG_SALA = 'rsrcrsrc-0000-4000-8000-0000000000a2';
+const [IG_1, IG_2, IG_3] = [1, 2, 3].map((n) => `iiiiiiii-0000-4000-8000-00000000000${n}`);
 const AG_RES = [{ id: AG_R1, kind: 'equipamento', name: 'Aparelho de Ultrassom <b>1</b>', capacity: 1, active: true }, { id: AG_SALA, kind: 'sala', name: 'Sala 2', capacity: 1, active: true }];
 const AG_PROC = { id: 'procproc-0000-4000-8000-0000000000a1', exam_code: 'usg', name: 'Ultrassom de abdome', duration_min: 30, price_cents: 18000, online_booking: true, prep_text: 'Jejum de 8 horas.', fasting_hours: 8,
   min_notice_min: 120, groups: [{ group_no: 1, resource_kind: 'equipamento', resource_ids: [AG_R1] }] };
@@ -290,6 +291,22 @@ function agendaRpc(fn, body) {
       nota: 'Valores pelo preço informado pela clínica na hora da marcação. O pagamento é feito no local; o IMED não confirma pagamentos.' };
     case 'agenda_requests': return { status: 'ok', scope: 'clinica', timezone: 'America/Sao_Paulo', today: AG_TODAY,
       requests: [...REQUESTS.filter((r) => r.clinic_id === C1), { ...REQUESTS[1], id: AG_ITEMS[2].request_id, patient_name: 'Maria <b>Souza</b> Teste', exam_code: 'usg', preferred_date: AG_TODAY, slot_start: AG_ITEMS[2].starts_at, status: 'confirmed', uses_resources: true, channel: 'imed_app', notes: null }] };
+    // Integração (6.1a): uma funcionando, uma pausada com troca de chave em andamento e uma encerrada; um item com o
+    // sistema da clínica, um órfão (integração encerrada) e um que atende várias pessoas; pedidos com os resultados.
+    case 'agenda_integration_list': return { status: 'ok', max: 5,
+      integrations: [
+        { id: IG_1, name: 'Sistema <b>da</b> clínica', environment: 'producao', scopes: ['bloqueios:escrever', 'disponibilidade:ler', 'ocupacao:espelhar', 'status:ler'], status: 'ativa', key_prefix: '0a1b2c3d', key2_prefix: null,
+          health: 'ok', last_ok_at: AG_ITEMS[0].starts_at, last_seen_at: AG_ITEMS[0].starts_at, last_error_at: AG_ITEMS[0].starts_at, last_error_code: 'stale_snapshot', created_at: '2026-11-01T12:00:00Z', revoked_at: null, events_24h: { aplicado: 12, erro: 1, conflito: 1 } },
+        { id: IG_2, name: 'Sistema de teste', environment: 'teste', scopes: ['status:ler'], status: 'pausada', key_prefix: '1a1b2c3d', key2_prefix: '2a1b2c3d',
+          health: 'fora', last_ok_at: null, last_seen_at: null, last_error_at: null, last_error_code: null, created_at: '2026-11-01T12:00:00Z', revoked_at: null, events_24h: {} },
+        { id: IG_3, name: 'Sistema antigo', environment: 'producao', scopes: ['ocupacao:espelhar'], status: 'revogada', key_prefix: '3a1b2c3d', key2_prefix: null,
+          health: 'fora', last_ok_at: null, last_seen_at: null, last_error_at: null, last_error_code: null, created_at: '2026-10-01T12:00:00Z', revoked_at: '2026-11-02T12:00:00Z', events_24h: {} }],
+      resources: [{ ...AG_RES[0], authority: 'externa', integration_id: IG_1 }, { ...AG_RES[1], authority: 'externa', integration_id: IG_3 },
+        { id: 'rsrcrsrc-0000-4000-8000-0000000000a9', kind: 'sala', name: 'Sala de coleta', capacity: 3, active: false, authority: 'imed', integration_id: null }],
+      events: [['ocupacao', 'aplicado', null], ['ocupacao', 'conflito', null], ['ocupacao', 'ignorado_antigo', 'stale_snapshot'], ['bloqueio_criar', 'erro', 'has_appointments'], ['bloqueio_remover', 'duplicado', null], ['status', 'recebido', null]]
+        .map(([action, status, error_code]) => ({ at: AG_ITEMS[0].starts_at, integration_id: IG_1, direction: 'entrada', action, status, error_code })) };
+    // chave de mentira, montada aqui (nunca escrita inteira em arquivo)
+    case 'agenda_integration_rotate': return { status: 'ok', id: body.p_integration, key_prefix: '4a1b2c3d', key: `imed_prod_4a1b2c3d_${'ab'.repeat(32)}` };
     default: return undefined;
   }
 }
@@ -459,7 +476,7 @@ async function openHome(page) {
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.waitForTimeout(200);
 }
-const PAINEL_TABS = ['pedidos', 'agenda', 'config', 'equipe', 'dados', 'exames', 'cadastros', 'concierge', 'mensagens', 'avisos', 'visitas'];
+const PAINEL_TABS = ['pedidos', 'agenda', 'config', 'equipe', 'integracao', 'dados', 'exames', 'cadastros', 'concierge', 'mensagens', 'avisos', 'visitas'];
 // Agenda (4.2 e 4.3): abre a aba e espera a visão; view: Hoje, Dia, Semana, Mês, Resumo ou Bloqueios.
 const AG_MAIN = '#agMain .ag-lista, #agMain .ag-grade, #agMain .ag-vazio, #agMain .ag-mes, #agMain .ag-mlista, #agMain .ag-blsec, #agMain .ag-rssec, #agMain .ag-rsctl + .cl-note';
 async function openAgenda(p, view = 'hoje') {
@@ -527,6 +544,11 @@ const PAGES = [
     name: `Área da clínica · ${tab}`, url: 'painel.html', session: true, admin: true, member: true,
     open: async (p) => { await p.waitForSelector(`#tab-${tab}`); await p.click(`#tab-${tab}`); await waitIdle(p); await p.waitForTimeout(250); },
   })),
+  // Fase 6.1a: a chave na tela (depois de "Trocar a chave") e a confirmação de encerrar.
+  {
+    name: 'Área da clínica · integração (chave e confirmação)', url: 'painel.html', session: true, admin: true, member: true,
+    open: async (p) => { await p.waitForSelector('#tab-integracao'); await p.click('#tab-integracao'); await p.waitForSelector('#igList'); await p.click(`[data-ig-rotate="${IG_1}"]`); await p.waitForSelector('#igKeyBox'); await p.click(`[data-ig-revoke="${IG_1}"]`); await p.waitForSelector('#igConfirm'); await p.waitForFunction(() => !document.querySelector('#toast')?.classList.contains('show')); await waitIdle(p); },
+  },
   {
     name: 'Área da clínica · agenda (configuração rápida)', url: 'painel.html', session: true, admin: true, member: true, rapida: true,
     open: async (p) => { await p.waitForSelector('#tab-config'); await p.click('#tab-config'); await p.waitForSelector('#qcForm'); await p.click('#qcSave'); await p.waitForSelector('#qcMsg .cl-note'); await waitIdle(p); },

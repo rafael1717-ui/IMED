@@ -164,6 +164,14 @@ Dr. Rafael Pereira Barreto Silva, médico, **CRM-SP 266930**, dono e responsáve
   (`saude_guardar` em `private.app_settings`) até o advogado responder; documentos pela conta pedem entrada há menos de
   12 h; a página fecha os documentos depois de 30 min parada; `signOutAll` no `auth.js`; sw `imed-v46` no ramo. Escolhas MS1-a…g
   e o que fica para a etapa 2 em `memory/projects/imed-workspace-arquitetura.md` (§6.5.1).
+- 09/12, revisado e atualizado sobre a `main` em 11/12 (**só no ramo `ci/agenda-6-1`, não publicado; nada aplicado na
+  produção**): **iMed Agenda 6.1a, integração com o sistema da clínica** — a clínica cria a integração na aba
+  "Integração" da Área da clínica, recebe uma chave (mostrada uma vez; o banco guarda só o resumo dela) e o sistema dela
+  passa a avisar os horários ocupados, criar e tirar bloqueios e ler os horários livres; **nenhum dado de paciente entra
+  nem sai**. Migração provisória `20261209180000_agenda_integracao` (com volta e pgTAP `600_integracao.sql`), função
+  `agenda-api` só na fonte, `assets/js/agenda-integracao.js`; sw `imed-v46` no ramo. Ficam para a 6.1b: marcar pela
+  integração, avisos de saída (webhooks) e o limite por IP medido no gateway. Detalhes e escolhas 6.1-a…o na
+  arquitetura (§14).
 - **Próximo:** clínica piloto (Dimaze) na agenda nova; pagamento (ramos `ci/pagamento-p1` e `-p2a`); ligar o site novo (pendências abaixo); fases do iMed Agenda acima; Turnstile e TURN; domínio próprio antes do 1º documento real.
 
 ## Pendências que dependem do Dr. Rafael
@@ -180,6 +188,8 @@ Dr. Rafael Pereira Barreto Silva, médico, **CRM-SP 266930**, dono e responsáve
 - **iMed Agenda 5.3, avisos** (ramo `ci/agenda-5-3`): para os avisos saírem por e-mail falta o e-mail do IMED num
   domínio verificado (Resend) e a autorização para publicar (migração, site e função); o advogado confirma se o
   consentimento da marcação cobre o e-mail de lembrete (5.3-d).
+- **iMed Agenda 6.1a, integração** (ramo `ci/agenda-6-1`): dizer "pode publicar a integração" quando houver uma clínica
+  com sistema próprio para ligar (migração, função `agenda-api` e site, nesta ordem, com o dono na tela).
 - **iMed Agenda 4.2, parte 2** (`supabase/migrations/20261117210000_agenda_leitura_parte_2.sql`): autorizar o fechamento da leitura direta (a clínica passa a ler pedidos, horários e bloqueios só pelas funções, com registro de quem leu) uns dias depois de usar a aba Agenda do painel e confirmar que está tudo certo. Nada é apagado; tem volta própria.
 - **Valores da teleconsulta e Receita** (no ar desde 17/11): levar ao advogado a divisão R$ 70 / R$ 35 (art. 59 do Código de Ética Médica) antes de cobrar de paciente, e o texto do aviso da lista de controle da receita.
 - **Minha Saúde, etapa 1** (ramo `ci/minha-saude-1`): dizer "pode publicar" para a página entrar no site (com o dono na

@@ -147,7 +147,7 @@ test('supabase/config.toml: toda Edge Function com verify_jwt = false (a funçã
   const toml = read('supabase/config.toml');
   const secoes = [...toml.matchAll(/^\[functions\.([a-z0-9-]+)\][^\n]*\n((?:(?!\[)[^\n]*\n?)*)/gm)].map((m) => ({ nome: m[1], corpo: m[2] }));
   const nomes = secoes.map((x) => x.nome);
-  for (const f of ['clinicas-proximas', 'importar-clinicas', 'link-admin']) assert.ok(nomes.includes(f), `[functions.${f}] no config.toml`);
+  for (const f of ['clinicas-proximas', 'importar-clinicas', 'link-admin', 'agenda-api']) assert.ok(nomes.includes(f), `[functions.${f}] no config.toml`);
   for (const { nome, corpo } of secoes) {
     assert.match(corpo, /^verify_jwt = false\s*$/m, `[functions.${nome}]: verify_jwt = false`);
     assert.doesNotMatch(corpo, /^verify_jwt = true/m, `[functions.${nome}]: nada de verify_jwt = true`);
@@ -227,7 +227,8 @@ test('todo módulo que fala com o Supabase usa a regra dos cabeçalhos', () => {
 });
 
 // Bloco das chaves dentro do lib.ts de cada função (igual em todas).
-const LIBS = ['supabase/functions/clinicas-proximas/lib.ts', 'supabase/functions/importar-clinicas/lib.ts', 'supabase/functions/link-admin/lib.ts', 'supabase/functions/agenda-saida/lib.ts'];
+const LIBS = ['supabase/functions/clinicas-proximas/lib.ts', 'supabase/functions/importar-clinicas/lib.ts', 'supabase/functions/link-admin/lib.ts',
+  'supabase/functions/agenda-saida/lib.ts', 'supabase/functions/agenda-api/lib.ts'];
 const bloco = (f) => {
   const t = read(f);
   const i = t.indexOf('/* ===== Chaves do Supabase: início');
