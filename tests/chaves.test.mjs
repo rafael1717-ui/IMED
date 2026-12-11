@@ -227,7 +227,7 @@ test('todo módulo que fala com o Supabase usa a regra dos cabeçalhos', () => {
 });
 
 // Bloco das chaves dentro do lib.ts de cada função (igual em todas).
-const LIBS = ['supabase/functions/clinicas-proximas/lib.ts', 'supabase/functions/importar-clinicas/lib.ts', 'supabase/functions/link-admin/lib.ts'];
+const LIBS = ['supabase/functions/clinicas-proximas/lib.ts', 'supabase/functions/importar-clinicas/lib.ts', 'supabase/functions/link-admin/lib.ts', 'supabase/functions/agenda-saida/lib.ts'];
 const bloco = (f) => {
   const t = read(f);
   const i = t.indexOf('/* ===== Chaves do Supabase: início');
