@@ -12,7 +12,7 @@ Marketplace de saúde: clínicas de imagem, laboratórios e centros de diagnóst
 | Servidor da busca | Supabase Edge Function `clinicas-proximas` (Deno) | `supabase/functions/clinicas-proximas` |
 | Clínicas reais (cadastro oficial) | CNES do Ministério da Saúde, importado por cidade pela Edge Function `importar-clinicas` | `supabase/functions/importar-clinicas` |
 | Estabelecimentos do mapa | CNES no banco; Google Places API (New), se a chave estiver no servidor; OpenStreetMap (Overpass) enquanto a cidade ainda não foi importada | — |
-| CEP, cidade e endereço | ViaCEP e BrasilAPI (CEP) + Google Geocoding ou Photon (OpenStreetMap) | — |
+| CEP, cidade e endereço | ViaCEP e BrasilAPI (CEP) + o banco do IMED (cidade já importada escrita com o estado) + Google Geocoding ou Photon e, se ele não responder, Nominatim (os dois do OpenStreetMap). Se nenhum serviço de mapas responder ao servidor, o site usa a reserva (`assets/js/geo-reserva.js`): cidade já importada pelo banco do IMED, o resto pelo Nominatim (OpenStreetMap) chamado pelo navegador | — |
 
 Páginas principais:
 
@@ -44,7 +44,7 @@ As clínicas, laboratórios, centros de diagnóstico e hospitais reais vêm do C
 1. Na busca, `clinicas-proximas` consulta `nearby_establishments` no banco e, ao mesmo tempo, chama `importar-clinicas` com a ação `garantir`. Ela descobre a cidade do ponto (geocodificação reversa no Photon) e o código IBGE (API de localidades do IBGE).
 2. Se a cidade nunca foi importada, ou se a importação tem mais de 30 dias, a importação começa em segundo plano. A busca espera no máximo 3,5 s. Enquanto isso, o site mostra o aviso "Carregando as clínicas oficiais de <cidade>", usa o OpenStreetMap e busca de novo sozinho a cada 9 s (até 4 vezes). Com raio de 3 km ou mais, as cidades vizinhas também são importadas.
 3. A importação busca os tipos 39 (diagnose e terapia), 36 (clínica especializada), 4 (policlínica), 5 e 7 (hospitais) e 62 (hospital-dia). Ela tira estabelecimentos desativados, dentistas, veterinários, estética, farmácias, óticas e serviços não médicos (fisioterapia, psicologia, nutrição etc.). Também descarta coordenadas falsas: o centro da cidade repetido, pontos fora do Brasil ou muito longe dos outros.
-4. Sem coordenada válida, o endereço é geocodificado no Photon (1 pedido por segundo, aos poucos). A distância desses aparece com `~` ("aproximada").
+4. Sem coordenada válida, o endereço é geocodificado no Photon ou, se ele não responder, no Nominatim (1 pedido por segundo, aos poucos). A distância desses aparece com `~` ("aproximada").
 5. Tabelas: `municipalities`, `establishments` (só os que têm localização são públicos) e `establishment_imports` (situação de cada cidade). Só o servidor escreve nelas.
 6. O CNES informa o turno (por exemplo "Manhã e tarde" ou "Aberto 24 horas"), não o horário exato, e não informa preço. O site mostra o turno com essa ressalva e "Preço sob consulta". O pedido de agendamento vai pela equipe do IMED (`place_source = 'cnes'`).
 
@@ -121,7 +121,7 @@ O que o comando **não** faz, porque é na produção:
 
 1. Suba o `VERSION` do `sw.js`, rode os testes, commit e push.
 2. **Supabase → Authentication → URL Configuration:** *Site URL* com o endereço novo e, em *Redirect URLs*, o endereço novo com `**` no fim (ex.: `https://imed.com.br/**`). Mantenha o antigo na lista enquanto o site antigo existir.
-3. **Edge Functions:** publique `clinicas-proximas` (e `link-admin`) de novo, para aceitarem a origem nova. Se existir o segredo `ALLOWED_ORIGINS` (Edge Functions → Secrets), acrescente a origem nova nele ou apague-o (sem o segredo, valem o endereço do site e os anteriores).
+3. **Edge Functions:** publique `clinicas-proximas` (e `link-admin`) de novo, para aceitarem a origem nova. O segredo `ALLOWED_ORIGINS` (Edge Functions → Secrets), se existir, não precisa mudar: o endereço do site e os anteriores valem sempre; o segredo só acrescenta outros sites.
 4. Quando o site antigo sair do ar de vez: `node scripts/trocar-endereco.mjs --esquecer=<endereço antigo>` e publique as funções de novo.
 
 ### WhatsApp do IMED
@@ -141,7 +141,7 @@ As chaves secretas ficam só no servidor, como segredos da Edge Function (modelo
 | Variável | Para quê |
 | --- | --- |
 | `GOOGLE_MAPS_API_KEY` | Opcional. Ativa Google Places API (New) e Geocoding API. Sem ela, a busca usa OpenStreetMap. |
-| `ALLOWED_ORIGINS` | Sites que podem chamar a função, separados por vírgula. Opcional. Sem ele, valem o endereço do site (`SITE_URL`), os anteriores durante uma troca de endereço (`SITE_ANTERIORES`) e `localhost:8765`. |
+| `ALLOWED_ORIGINS` | Outros sites que podem chamar a função, separados por vírgula. Opcional. O endereço do site (`SITE_URL`) e os anteriores durante uma troca de endereço (`SITE_ANTERIORES`) valem sempre; sem o segredo, vale também `localhost:8765`. |
 | `NOMINATIM_CONTACT` | E-mail de contato enviado no User-Agent aos serviços do OpenStreetMap. |
 
 Para configurar pelo terminal:
@@ -211,12 +211,15 @@ delete from public.clinics where is_demo;
 ## Publicar
 
 - Site: faça o push para a branch `main`. O GitHub Pages publica sozinho. Ao mudar arquivos do site, aumente `VERSION` em `sw.js` para os celulares baixarem a nova versão.
-- Edge Functions: as duas são publicadas com `verify_jwt` desligado (`--no-verify-jwt`), porque a conferência automática do Supabase só entende tokens (JWT) e as chaves novas não são tokens. Cada função confere quem chama no próprio código. Publique primeiro a `importar-clinicas` e depois a `clinicas-proximas`, e só então o site:
+- Edge Functions: as três são publicadas com `verify_jwt` desligado (`--no-verify-jwt`), porque a conferência automática do Supabase só entende tokens (JWT) e as chaves novas não são tokens. Cada função confere quem chama no próprio código. Publique primeiro a `importar-clinicas`, depois a `clinicas-proximas` e por fim a `link-admin`, e só então o site:
 
 ```bash
 supabase functions deploy importar-clinicas --no-verify-jwt --project-ref pyoqiecupxhdzigjudyd
 supabase functions deploy clinicas-proximas --no-verify-jwt --project-ref pyoqiecupxhdzigjudyd
+supabase functions deploy link-admin --no-verify-jwt --project-ref pyoqiecupxhdzigjudyd
 ```
+
+`link-admin` (link de entrada da equipe sem e-mail) só é chamada pelo banco, com o token interno no cabeçalho `x-imed-token`; ela usa a chave secreta nova para o banco e para o serviço de login. Para conferir depois de publicar, chame-a com `{"action":"ping"}`: responde qual chave está em uso (`nova` ou `antiga`) e se o banco e o login a aceitam, sem gerar link.
 
 `importar-clinicas` aceita a chave secreta no `apikey` (usada pela `clinicas-proximas`), a `service_role` antiga enquanto existir, ou o token interno da fila (cabeçalho `x-imed-token`, guardado em `private.app_tokens`, usado pelo pg_cron). `clinicas-proximas` aceita a chave publishable no `apikey` (ou a `anon` antiga, do site antigo ainda guardado no aparelho), com limite de 40 chamadas por minuto por IP. A lista de sites (`ALLOWED_ORIGINS`) só vale no navegador (pedido com o cabeçalho `Origin`): outro site recebe 403; fora do navegador (curl, servidor) entra quem tiver a chave pública, com o mesmo limite por IP.
 

@@ -31,7 +31,10 @@ export interface GeoResult {
   lng: number;
   label: string;
   precision: 'cep' | 'endereco' | 'bairro' | 'cidade' | 'estado';
-  provider: 'google' | 'osm' | 'brasilapi';
+  provider: 'google' | 'osm' | 'brasilapi' | 'imed';
+  // Quem achou o ponto: o Google, o Photon, o Nominatim, a BrasilAPI (CEP com coordenada) ou o banco do IMED
+  // (centro de cidade já importada). Serve à conferência (scripts/verificar-chaves.mjs); o site não depende dele.
+  via?: 'google' | 'photon' | 'nominatim' | 'brasilapi' | 'banco';
 }
 
 export function haversine(a: LatLng, b: LatLng): number {
@@ -157,28 +160,128 @@ function precisionFromGoogle(types: string[] = []): GeoResult['precision'] {
   return 'endereco';
 }
 
-// Texto livre (cidade, bairro ou endereço) para coordenadas: Google Geocoding quando há chave,
-// senão Photon, geocodificador público baseado no OpenStreetMap, restrito ao Brasil.
-async function geocodeText(fetchFn: Fetch, q: string, googleKey: string, userAgent: string): Promise<GeoResult | null> {
-  if (googleKey) {
-    const url = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(q)}&components=country:BR&language=pt-BR&region=br&key=${encodeURIComponent(googleKey)}`;
-    const res = await fetchFn(url, { signal: AbortSignal.timeout(10000) });
-    if (!res.ok) throw new Error(`google geocode ${res.status}`);
-    const j = await res.json() as { status: string; results?: { formatted_address: string; types: string[]; geometry: { location: { lat: number; lng: number } } }[] };
-    if (j.status === 'ZERO_RESULTS' || (j.status === 'OK' && !j.results?.length)) return null;
-    if (j.status !== 'OK' || !j.results) throw new Error(`google geocode ${j.status}`);
-    const r = j.results[0];
-    return { lat: r.geometry.location.lat, lng: r.geometry.location.lng, label: r.formatted_address.replace(/, (Brasil|Brazil)$/, ''), precision: precisionFromGoogle(r.types), provider: 'google' };
-  }
+// Memória de quem chama (a função guarda entre um pedido e outro): até quando pular o Photon, por ter falhado há
+// pouco, e qual serviço de mapas atendeu por último (aparece no "status").
+export interface GeoState { photonFora?: number; ultimo?: string; erro?: string }
+export interface GeoOpts {
+  // Centro de uma cidade já importada, pelo banco do IMED. comUf: só vale se o texto trouxer o estado.
+  city?: (q: string, comUf: boolean) => Promise<GeoResult | null>;
+  state?: GeoState;
+  now?: () => number;
+}
+// Depois de uma falha do Photon, ele fica 10 minutos sem ser chamado (a busca não espera por quem está fora do ar).
+export const PHOTON_PAUSA_MS = 10 * 60_000;
+
+async function photonText(fetchFn: Fetch, q: string, userAgent: string): Promise<GeoResult | null> {
   const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=5&bbox=-74.1,-33.9,-34.7,5.4`;
-  const res = await fetchFn(url, { headers: { 'User-Agent': userAgent }, signal: AbortSignal.timeout(10000) });
+  const res = await fetchFn(url, { headers: { 'User-Agent': userAgent }, signal: AbortSignal.timeout(6000) });
   if (!res.ok) throw new Error(`photon ${res.status}`);
   const j = await res.json() as { features?: { geometry?: { coordinates?: [number, number] }; properties?: PhotonProps }[] };
   const f = (j.features ?? []).find((x) => x.properties?.countrycode === 'BR' && Array.isArray(x.geometry?.coordinates));
   if (!f?.properties || !f.geometry?.coordinates) return null;
   const [lng, lat] = f.geometry.coordinates;
   if (!isValidCoord(lat, lng)) return null;
-  return { lat, lng, label: photonLabel(f.properties), precision: photonPrecision(f.properties), provider: 'osm' };
+  return { lat, lng, label: photonLabel(f.properties), precision: photonPrecision(f.properties), provider: 'osm', via: 'photon' };
+}
+
+interface NominatimItem {
+  lat?: string | number; lon?: string | number; name?: string; type?: string; addresstype?: string;
+  address?: Record<string, string | undefined>;
+}
+const NOMINATIM_ESTADO = ['state', 'region', 'state_district', 'country'];
+const NOMINATIM_CIDADE = ['city', 'town', 'village', 'municipality', 'county'];
+const NOMINATIM_BAIRRO = ['suburb', 'neighbourhood', 'quarter', 'city_district', 'district', 'borough', 'hamlet', 'locality'];
+const inBrazil = (lat: number, lng: number) => isValidCoord(lat, lng) && lat >= -33.9 && lat <= 5.4 && lng >= -74.1 && lng <= -28.6;
+
+// Resposta do Nominatim (format=jsonv2, addressdetails=1) no formato da busca. Só vale resultado do Brasil com
+// coordenada; resposta estranha ou vazia: null. As mesmas regras da reserva do site (assets/js/geo-reserva.js).
+export function fromNominatim(list: unknown): GeoResult | null {
+  for (const r of (Array.isArray(list) ? list : []) as NominatimItem[]) {
+    const a = r?.address ?? {};
+    const lat = Number(r?.lat), lng = Number(r?.lon);
+    if (String(a.country_code ?? '').toLowerCase() !== 'br' || !inBrazil(lat, lng)) continue;
+    const t = String(r.addresstype ?? r.type ?? '');
+    const precision: GeoResult['precision'] = t === 'postcode' ? 'cep' : NOMINATIM_ESTADO.includes(t) ? 'estado'
+      : NOMINATIM_CIDADE.includes(t) ? 'cidade' : NOMINATIM_BAIRRO.includes(t) ? 'bairro' : 'endereco';
+    const iso = String(a['ISO3166-2-lvl4'] ?? '').match(/^BR-([A-Z]{2})$/);
+    const uf = iso ? iso[1] : UF[a.state ?? ''] ?? '';
+    const city = a.city || a.town || a.village || a.municipality || (precision === 'cidade' ? r.name : '') || '';
+    const district = a.suburb || a.neighbourhood || a.city_district || a.quarter || '';
+    let label: string;
+    if (precision === 'estado') label = a.state || r.name || '';
+    else {
+      const street = [a.road, a.house_number].filter(Boolean).join(', ');
+      const name = r.name && r.name !== a.road && r.name !== city ? r.name : '';
+      const parts = precision === 'cidade' ? [city] : precision === 'cep' ? [a.postcode, district, city] : [name, street, district, city];
+      label = parts.filter((x, i, all): x is string => !!x && all.indexOf(x) === i).slice(0, 3).join(', ');
+      if (label && uf) label += ` - ${uf}`;
+    }
+    if (!label) continue;
+    return { lat, lng, label, precision, provider: 'osm', via: 'nominatim' };
+  }
+  return null;
+}
+
+async function nominatimText(fetchFn: Fetch, q: string, userAgent: string): Promise<GeoResult | null> {
+  const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=br&addressdetails=1&limit=5&accept-language=pt-BR&q=${encodeURIComponent(q)}`;
+  const res = await fetchFn(url, { headers: { 'User-Agent': userAgent, Accept: 'application/json' }, signal: AbortSignal.timeout(8000) });
+  if (!res.ok) throw new Error(`nominatim ${res.status}`);
+  return fromNominatim(await res.json());
+}
+
+// Um pedido por vez a um serviço, com intervalo mínimo entre eles (a regra de uso do Nominatim: no máximo 1 por
+// segundo). Os outros endereços passam direto.
+export function spaced(fetchFn: Fetch, host: string, gapMs: number, now: () => number = Date.now,
+  sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms))): Fetch {
+  let next = 0;
+  let line: Promise<void> = Promise.resolve();
+  return (input, init) => {
+    let h = '';
+    try { h = new URL(input).host; } catch { /* endereço relativo: passa direto */ }
+    if (h !== host) return fetchFn(input, init);
+    const turn = line.then(async () => {
+      const wait = next - now();
+      if (wait > 0) await sleep(wait);
+      next = now() + gapMs;
+    });
+    line = turn;
+    return turn.then(() => fetchFn(input, init));
+  };
+}
+
+// Texto livre (cidade, bairro ou endereço) para coordenadas: Google Geocoding quando há chave; senão o Photon e, se
+// ele não responder (recusa, queda ou demora), o Nominatim. Os dois são serviços públicos do OpenStreetMap, restritos
+// aqui ao Brasil. Sem resposta de nenhum, o erro sobe (a busca responde "geocoder_unavailable"): nada é inventado.
+async function geocodeText(fetchFn: Fetch, q: string, googleKey: string, userAgent: string, opts: GeoOpts = {}): Promise<GeoResult | null> {
+  const st = opts.state ?? {}, now = opts.now ?? Date.now;
+  const done = (g: GeoResult | null, via: string) => { st.ultimo = via; return g; };
+  if (googleKey) {
+    const url = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(q)}&components=country:BR&language=pt-BR&region=br&key=${encodeURIComponent(googleKey)}`;
+    const res = await fetchFn(url, { signal: AbortSignal.timeout(10000) });
+    if (!res.ok) throw new Error(`google geocode ${res.status}`);
+    const j = await res.json() as { status: string; results?: { formatted_address: string; types: string[]; geometry: { location: { lat: number; lng: number } } }[] };
+    if (j.status === 'ZERO_RESULTS' || (j.status === 'OK' && !j.results?.length)) return done(null, 'google');
+    if (j.status !== 'OK' || !j.results) throw new Error(`google geocode ${j.status}`);
+    const r = j.results[0];
+    return done({ lat: r.geometry.location.lat, lng: r.geometry.location.lng, label: r.formatted_address.replace(/, (Brasil|Brazil)$/, ''), precision: precisionFromGoogle(r.types), provider: 'google', via: 'google' }, 'google');
+  }
+  let photonErr = 'photon em pausa';
+  if (!(st.photonFora && now() < st.photonFora)) {
+    try {
+      const g = await photonText(fetchFn, q, userAgent);
+      st.photonFora = 0;
+      return done(g, 'photon');
+    } catch (err) {
+      photonErr = err instanceof Error ? err.message : String(err);
+      st.photonFora = now() + PHOTON_PAUSA_MS;
+    }
+  }
+  try {
+    return done(await nominatimText(fetchFn, q, userAgent), 'nominatim');
+  } catch (err) {
+    st.erro = `${photonErr}; ${err instanceof Error ? err.message : String(err)}`;
+    throw new Error(st.erro);
+  }
 }
 
 export const isCep = (q: string): boolean => /^\s*\d{5}-?\d{3}\s*$/.test(q);
@@ -211,14 +314,82 @@ async function lookupCep(fetchFn: Fetch, cep: string): Promise<CepInfo | null> {
   return { street: b.street || null, district: b.neighborhood || null, city: b.city, uf: b.state, lat: hasCoords ? lat : null, lng: hasCoords ? lng : null };
 }
 
-export async function geocode(fetchFn: Fetch, q: string, googleKey: string, userAgent: string): Promise<GeoResult | null> {
-  if (!isCep(q)) return geocodeText(fetchFn, q, googleKey, userAgent);
+const cityKey = (v: unknown): string => String(v ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+const UF_BY_KEY: Record<string, string> = Object.fromEntries(Object.entries(UF).map(([name, uf]) => [cityKey(name), uf]));
+const UFS = Object.values(UF);
+
+export interface CityRow { ibge: number; name: string; uf: string }
+
+// A cidade importada que o texto nomeia, ou null. withUf: a pessoa escreveu o estado junto ("Campinas, SP",
+// "Campinas - SP", "Campinas/SP", "Campinas SP", "Campinas, São Paulo"). Nome repetido em mais de um estado sem o
+// estado escrito não vale; endereço ("Rua A, Campinas, SP") e CEP não são cidade. Igual à reserva do site.
+export function matchCity(q: string, cities: unknown): { city: CityRow; withUf: boolean } | null {
+  const list = (Array.isArray(cities) ? cities : []).filter((c): c is CityRow => !!c && typeof c.name === 'string' && UFS.includes(String(c.uf).toUpperCase()) && Number.isInteger(Number(c.ibge)));
+  const one = (name: string, uf: string | null): CityRow | null => {
+    const k = cityKey(name);
+    if (!k) return null;
+    const hits = list.filter((c) => cityKey(c.name) === k && (!uf || String(c.uf).toUpperCase() === uf));
+    return hits.length === 1 ? hits[0] : null;
+  };
+  const t = String(q ?? '').trim();
+  if (!t || isCep(t)) return null;
+  const short = t.match(/^(.+?)[\s,/–-]+([A-Za-z]{2})$/);
+  if (short && UFS.includes(short[2].toUpperCase())) {
+    const c = one(short[1], short[2].toUpperCase());
+    if (c) return { city: c, withUf: true };
+  }
+  const long = t.match(/^(.+)(?:,|\/|\s[–-]\s)\s*([^,/]+)$/);
+  const uf = long ? UF_BY_KEY[cityKey(long[2])] : null;
+  if (long && uf) {
+    const c = one(long[1], uf);
+    if (c) return { city: c, withUf: true };
+  }
+  const c = one(t, null);
+  return c ? { city: c, withUf: false } : null;
+}
+
+// Centro de uma cidade: a mediana das coordenadas dos locais reais dela (um local com a coordenada errada não puxa
+// o centro). Sem local com coordenada, null.
+export function centerOfRows(rows: unknown): LatLng | null {
+  const pts = (Array.isArray(rows) ? rows : []).map((r) => ({ lat: Number(r?.lat), lng: Number(r?.lng) })).filter((p) => inBrazil(p.lat, p.lng));
+  if (!pts.length) return null;
+  const median = (v: number[]) => { const s = [...v].sort((a, b) => a - b), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+  const r5 = (n: number) => Math.round(n * 1e5) / 1e5;
+  return { lat: r5(median(pts.map((p) => p.lat))), lng: r5(median(pts.map((p) => p.lng))) };
+}
+
+// CEP, cidade, bairro ou endereço para coordenadas.
+// - Cidade já importada escrita com o estado: o centro sai do banco do IMED (opts.city), sem serviço de fora.
+// - O resto: geocodeText (Google, ou Photon e depois Nominatim).
+// - Cidade importada escrita sem o estado: o banco entra quando os serviços de fora não acham ou não respondem.
+export async function geocode(fetchFn: Fetch, q: string, googleKey: string, userAgent: string, opts: GeoOpts = {}): Promise<GeoResult | null> {
+  const fromBank = async (text: string, comUf: boolean): Promise<GeoResult | null> => {
+    if (!opts.city) return null;
+    try {
+      const g = await opts.city(text, comUf);
+      if (g && opts.state) opts.state.ultimo = 'banco';
+      return g;
+    } catch {
+      return null; // banco fora do ar: seguem os serviços de mapas
+    }
+  };
+  if (!isCep(q)) {
+    const known = await fromBank(q, true);
+    if (known) return known;
+    try {
+      return await geocodeText(fetchFn, q, googleKey, userAgent, opts) ?? await fromBank(q, false);
+    } catch (err) {
+      const byName = await fromBank(q, false);
+      if (byName) return byName;
+      throw err;
+    }
+  }
   const info = await lookupCep(fetchFn, q.replace(/\D/g, ''));
   if (!info) return null;
   const city = `${info.city} - ${info.uf}`;
   const streetLabel = [info.street, info.district, city].filter(Boolean).join(', ');
   if (info.lat !== null && info.lng !== null) {
-    return { lat: info.lat, lng: info.lng, label: streetLabel, precision: 'cep', provider: 'brasilapi' };
+    return { lat: info.lat, lng: info.lng, label: streetLabel, precision: 'cep', provider: 'brasilapi', via: 'brasilapi' };
   }
   // Da rua para a cidade. Cada tentativa só vale se o resultado for tão preciso quanto ela,
   // para não mostrar o centro da cidade com o nome da rua.
@@ -229,15 +400,30 @@ export async function geocode(fetchFn: Fetch, q: string, googleKey: string, user
   if (info.district) {
     attempts.push({ q: `${info.district}, ${info.city}, ${info.uf}`, label: `${info.district}, ${city}`, precision: 'bairro', accept: ['cep', 'endereco', 'bairro'] });
   }
-  attempts.push({ q: `${info.city}, ${info.uf}`, label: city, precision: 'cidade', accept: ['cep', 'endereco', 'bairro', 'cidade'] });
+  // Serviço de mapas fora do ar numa tentativa: seguem as outras; a cidade do CEP ainda pode sair do banco.
+  let failure: unknown = null;
   for (const a of attempts) {
-    const g = await geocodeText(fetchFn, a.q, googleKey, userAgent);
-    if (g && a.accept.includes(g.precision)) return { ...g, label: a.label, precision: a.precision };
+    try {
+      const g = await geocodeText(fetchFn, a.q, googleKey, userAgent, opts);
+      if (g && a.accept.includes(g.precision)) return { ...g, label: a.label, precision: a.precision };
+    } catch (err) {
+      failure = err;
+    }
   }
+  const cityText = `${info.city}, ${info.uf}`;
+  const known = await fromBank(cityText, true);
+  if (known) return { ...known, label: city, precision: 'cidade' };
+  try {
+    const g = await geocodeText(fetchFn, cityText, googleKey, userAgent, opts);
+    if (g && ['cep', 'endereco', 'bairro', 'cidade'].includes(g.precision)) return { ...g, label: city, precision: 'cidade' };
+  } catch (err) {
+    failure = err;
+  }
+  if (failure) throw failure;
   return null;
 }
 
-/* ===== Chaves do Supabase: início (bloco igual em clinicas-proximas/lib.ts e importar-clinicas/lib.ts) ===== */
+/* ===== Chaves do Supabase: início (bloco igual no lib.ts de todas as funções: tests/chaves.test.mjs confere) ===== */
 // O Supabase põe as chaves do projeto nas variáveis de ambiente de toda Edge Function:
 // - novas: SUPABASE_PUBLISHABLE_KEYS e SUPABASE_SECRET_KEYS, um JSON com as chaves por nome
 //   ({"default":"sb_publishable_..."}). Vão SÓ no cabeçalho "apikey": não são tokens (JWT), e a documentação do
@@ -352,6 +538,15 @@ export function defaultOrigins(site: string, previous: string[] = []): string[] 
     try { const o = new URL(u).origin; if (!out.includes(o)) out.push(o); } catch { /* endereço inválido: fica de fora */ }
   }
   return [...out, ...LOCAL_ORIGINS];
+}
+// Origens aceitas pela função: SEMPRE as do site (o atual e os anteriores), somadas às do segredo ALLOWED_ORIGINS
+// (lista separada por vírgula; sem ele, ou vazio, o computador de quem desenvolve). Assim um segredo antigo, criado
+// para o endereço anterior, nunca deixa o site atual de fora, e a troca de endereço não depende de trocar o segredo
+// (é o que a versão publicada em 11/11/2026 já fazia).
+export function allowedOrigins(secret: string | undefined | null, site: string, previous: string[] = []): string[] {
+  const sites = defaultOrigins(site, previous).filter((o) => !LOCAL_ORIGINS.includes(o));
+  const extra = typeof secret === 'string' && secret.trim() ? secret.split(',') : LOCAL_ORIGINS;
+  return [...new Set([...sites, ...extra].map((s) => s.trim()).filter(Boolean))];
 }
 
 // IP de quem chama, para o limite: o primeiro item de X-Forwarded-For (quem chama pode mandar esse cabeçalho; se o

@@ -147,7 +147,7 @@ test('supabase/config.toml: toda Edge Function com verify_jwt = false (a funçã
   const toml = read('supabase/config.toml');
   const secoes = [...toml.matchAll(/^\[functions\.([a-z0-9-]+)\][^\n]*\n((?:(?!\[)[^\n]*\n?)*)/gm)].map((m) => ({ nome: m[1], corpo: m[2] }));
   const nomes = secoes.map((x) => x.nome);
-  for (const f of ['clinicas-proximas', 'importar-clinicas']) assert.ok(nomes.includes(f), `[functions.${f}] no config.toml`);
+  for (const f of ['clinicas-proximas', 'importar-clinicas', 'link-admin']) assert.ok(nomes.includes(f), `[functions.${f}] no config.toml`);
   for (const { nome, corpo } of secoes) {
     assert.match(corpo, /^verify_jwt = false\s*$/m, `[functions.${nome}]: verify_jwt = false`);
     assert.doesNotMatch(corpo, /^verify_jwt = true/m, `[functions.${nome}]: nada de verify_jwt = true`);
@@ -227,7 +227,7 @@ test('todo módulo que fala com o Supabase usa a regra dos cabeçalhos', () => {
 });
 
 // Bloco das chaves dentro do lib.ts de cada função (igual em todas).
-const LIBS = ['supabase/functions/clinicas-proximas/lib.ts', 'supabase/functions/importar-clinicas/lib.ts', 'supabase/functions/agenda-saida/lib.ts'];
+const LIBS = ['supabase/functions/clinicas-proximas/lib.ts', 'supabase/functions/importar-clinicas/lib.ts', 'supabase/functions/link-admin/lib.ts', 'supabase/functions/agenda-saida/lib.ts'];
 const bloco = (f) => {
   const t = read(f);
   const i = t.indexOf('/* ===== Chaves do Supabase: início');
@@ -236,10 +236,12 @@ const bloco = (f) => {
   return t.slice(i, j);
 };
 
-test('Edge Functions: leem as chaves novas (JSON por nome) com volta para as antigas, no mesmo bloco nas duas', () => {
-  const [a, b, c] = LIBS.map(bloco);
-  assert.equal(a, b, 'o bloco das chaves é igual em clinicas-proximas/lib.ts e importar-clinicas/lib.ts');
-  assert.equal(a, c, 'e em agenda-saida/lib.ts (5.3)');
+test('Edge Functions: leem as chaves novas (JSON por nome) com volta para as antigas, no mesmo bloco em todas', () => {
+  const [a, ...outros] = LIBS.map(bloco);
+  outros.forEach((b, i) => assert.equal(a, b, `o bloco das chaves de ${LIBS[i + 1]} é igual ao de ${LIBS[0]}`));
+  // Toda função publicada tem lib.ts com o bloco: função nova sem ele reprova aqui.
+  const pastas = readdirSync(join(ROOT, 'supabase/functions'), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => `supabase/functions/${d.name}/lib.ts`);
+  assert.deepEqual(pastas.sort(), [...LIBS].sort(), 'toda pasta de supabase/functions está em LIBS');
   for (const v of ['SUPABASE_PUBLISHABLE_KEYS', 'SUPABASE_SECRET_KEYS', 'SUPABASE_PUBLISHABLE_KEY', 'SUPABASE_SECRET_KEY', 'SUPABASE_ANON_KEY', 'SUPABASE_SERVICE_ROLE_KEY']) {
     assert.match(a, new RegExp(`'${v}'`), `lê ${v}`);
   }
@@ -247,7 +249,7 @@ test('Edge Functions: leem as chaves novas (JSON por nome) com volta para as ant
   assert.match(a, /list\[name\] \?\? Object\.values\(list\)\[0\]/, '"default" primeiro');
   assert.match(a, /k\.legacy && !k\.key\.startsWith\('sb_'\) \? \{ apikey: k\.key, Authorization: `Bearer \$\{k\.key\}` \} : \{ apikey: k\.key \}/,
     'só a antiga (JWT) vai em Bearer');
-  for (const f of ['supabase/functions/clinicas-proximas/index.ts', 'supabase/functions/importar-clinicas/index.ts', 'supabase/functions/agenda-saida/index.ts']) {
+  for (const f of LIBS.map((l) => l.replace(/lib\.ts$/, 'index.ts'))) {
     const t = read(f);
     // As variáveis das chaves só são lidas pelo bloco (nada de Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') solto).
     assert.doesNotMatch(t, /['"]SUPABASE_(ANON_KEY|SERVICE_ROLE_KEY|PUBLISHABLE_KEYS?|SECRET_KEYS?)['"]/, `${f}: lê as chaves pelo lib.ts`);
@@ -278,6 +280,6 @@ test('clinicas-proximas: não depende do token de quem chama e confere a chave n
   assert.match(imp, /x-imed-token/, 'e o token interno da fila (pg_cron)');
   // O "ping" (a busca prova que a chave secreta dela é aceita) só responde depois da conferência de quem chama.
   const auth = imp.indexOf("if (!await authorized(req)) return json({ ok: false, error: 'forbidden' }, 403);");
-  const ping = imp.indexOf("if (body.action === 'ping') return json({ ok: true });");
+  const ping = imp.indexOf("if (body.action === 'ping') return json({ ok: true,");
   assert.ok(auth > 0 && ping > auth, 'ping depois da conferência');
 });

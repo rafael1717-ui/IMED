@@ -117,7 +117,7 @@ const preflight = (route) => route.fulfill({ status: 204, headers: { 'Access-Con
 // (-23.56512, -46.65234, que arredonda para -23.565, -46.652, o ponto que os cenários do 3D conferem). geo: null deixa
 // o Chromium sem permissão (ele recusa sem mostrar o pedido: a página cai em "naoapareceu" e usa o exemplo).
 // lgpd: true abre como na 1ª visita, com o aviso de privacidade (sem o imed_lgpd guardado).
-async function newPage(browser, { mobile = false, cities, cnes, points, partners, status, waitlist, tele, whatsapp = '', appts, motion = 'reduce', device = null, dpr = 1, sw = false, tz = 'America/Sao_Paulo', ua, now = null, viewport = null, mapa = 'ok', mapaLog = null, lib3d = null, spyMap = false, cnesDate, cancel, geocode, store = null, geo = { estado: 'granted', pos: PAULISTA }, lgpd = false, escuro = false } = {}) {
+async function newPage(browser, { mobile = false, cities, cnes, points, partners, status, waitlist, tele, whatsapp = '', appts, motion = 'reduce', device = null, dpr = 1, sw = false, tz = 'America/Sao_Paulo', ua, now = null, viewport = null, mapa = 'ok', mapaLog = null, lib3d = null, spyMap = false, cnesDate, cancel, geocode, cidadeLocais, nominatim, store = null, geo = { estado: 'granted', pos: PAULISTA }, lgpd = false, escuro = false } = {}) {
   const context = await browser.newContext({
     viewport: viewport || (mobile ? { width: 390, height: 844 } : { width: 1366, height: 860 }),
     deviceScaleFactor: dpr, isMobile: mobile, hasTouch: mobile, locale: 'pt-BR', timezoneId: tz,
@@ -128,7 +128,7 @@ async function newPage(browser, { mobile = false, cities, cnes, points, partners
   if (now) await context.clock.setFixedTime(new Date(now));
   await simularMapa(context, { falha: mapa === 'falha', log: mapaLog });
   if (lib3d) await context.route(`${BASE}assets/vendor/maplibre/maplibre-gl.js`, lib3d);
-  const log = { cities: 0, cnes: [], points: [], partners: [], status: [], waitlist: [], tele: 0, cnesDate: 0, cnesDateArgs: [], cancel: [], geocode: [], track: [] };
+  const log = { cities: 0, cnes: [], points: [], partners: [], status: [], waitlist: [], tele: 0, cnesDate: 0, cnesDateArgs: [], cancel: [], geocode: [], cidadeLocais: [], nominatim: [], track: [] };
   await context.route('https://fonts.googleapis.com/**', (r) => r.fulfill({ status: 200, contentType: 'text/css', body: '' }));
   await context.route('https://fonts.gstatic.com/**', (r) => r.abort());
   await context.route('https://tile.openstreetmap.org/**', (r) => r.fulfill({ status: 200, contentType: 'image/png', body: TILE }));
@@ -191,6 +191,17 @@ async function newPage(browser, { mobile = false, cities, cnes, points, partners
     if (/Rio de Janeiro/.test(body.q)) return json(route, { ok: true, lat: -22.90684, lng: -43.17289, label: 'Rio de Janeiro - RJ', precision: 'cidade', provider: 'osm' });
     if (/Belo Horizonte/.test(body.q)) return json(route, { ok: true, lat: -19.91668, lng: -43.93449, label: 'Belo Horizonte - MG', precision: 'cidade', provider: 'osm' });
     return json(route, { ok: false, error: 'not_found' }, 404);
+  });
+  // Reserva da busca (assets/js/geo-reserva.js), usada quando o serviço de mapas do servidor não responde: os locais
+  // da cidade no banco (padrão: nenhum) e o Nominatim chamado pelo navegador (padrão: fora do ar).
+  await context.route(`${REST}rpc/city_establishments`, async (route) => {
+    if (route.request().method() === 'OPTIONS') return preflight(route);
+    log.cidadeLocais.push(JSON.parse(route.request().postData() || '{}'));
+    return (cidadeLocais ?? ((r) => json(r, [])))(route);
+  });
+  await context.route('https://nominatim.openstreetmap.org/**', async (route) => {
+    log.nominatim.push(route.request().url());
+    return (nominatim ?? ((r) => json(r, { error: 'fora do ar' }, 503)))(route);
   });
   await context.route(`${REST}app_waitlist`, async (route) => {
     if (route.request().method() === 'OPTIONS') return preflight(route);
@@ -1159,6 +1170,55 @@ await scenario('seletor de cidade: busca com setas, centro pela geocodificação
   await b.page.waitForSelector('.ov:not(.open)', { state: 'attached' });
   assert.deepEqual(b.errors, []);
   await b.context.close();
+  // O servidor sem o serviço de mapas, mas a cidade está no banco: o centro sai dos locais reais dela (a mediana), sem
+  // chamar ninguém de fora, e a escolha fica guardada como sempre (arredondada).
+  const fora = (r) => json(r, { ok: false, error: 'geocoder_unavailable' }, 502);
+  const BH = [{ lat: -19.9201, lng: -43.9381 }, { lat: -19.9243, lng: -43.9352 }, { lat: -19.9189, lng: -43.9412 }];
+  const c = await newPage(browser, { geocode: fora, cidadeLocais: (r) => json(r, BH) });
+  await c.page.goto(BASE);
+  await c.page.click('#addrBtn');
+  await c.page.waitForSelector('#cityQ');
+  await c.page.keyboard.type('belo');
+  await c.page.waitForSelector('#cityList [role=option]');
+  await c.page.keyboard.press('Enter');
+  await c.page.waitForFunction(() => document.querySelector('#cityName')?.textContent === 'Belo Horizonte - MG');
+  assert.deepEqual(c.log.geocode.at(-1), { action: 'geocode', q: 'Belo Horizonte, MG' }, 'o servidor é tentado primeiro');
+  assert.deepEqual(c.log.cidadeLocais, [{ p_city: 3106200, p_kind: null, p_limit: 200, p_offset: 0 }]);
+  assert.deepEqual(c.log.nominatim, [], 'cidade do banco: nada vai para o mapa de fora');
+  const guardada = JSON.parse(await c.page.evaluate(() => localStorage.getItem('imed_cidade')));
+  assert.deepEqual([guardada.ibge, guardada.name, guardada.uf, guardada.lat, guardada.lng], [3106200, 'Belo Horizonte', 'MG', -19.92, -43.938]);
+  assert.deepEqual(c.log.cnes.at(-1) && [c.log.cnes.at(-1).p_lat, c.log.cnes.at(-1).p_lng], [-19.92, -43.938], 'a lista é do centro achado');
+  // Outra cidade logo depois: o servidor já avisou que está sem mapas, então a reserva vai direto (sem esperar por ele).
+  const antes = c.log.geocode.length;
+  await c.page.click('#cityBtn');
+  await c.page.waitForSelector('#cityQ');
+  await c.page.keyboard.type('rio');
+  await c.page.waitForSelector('#cityList [role=option]');
+  await c.page.keyboard.press('Enter');
+  await c.page.waitForFunction(() => document.querySelector('#cityName')?.textContent === 'Rio de Janeiro - RJ');
+  assert.equal(c.log.geocode.length, antes, 'sem nova chamada ao servidor');
+  assert.equal(c.log.cidadeLocais.at(-1).p_city, 3304557);
+  assert.deepEqual(c.errors, []);
+  await c.context.close();
+  // Cidade sem nenhum local com coordenada no banco: o Nominatim, chamado pelo navegador, resolve.
+  const NOMI = [{ lat: '-19.9227318', lon: '-43.9450948', addresstype: 'municipality', name: 'Belo Horizonte', address: { municipality: 'Belo Horizonte', state: 'Minas Gerais', 'ISO3166-2-lvl4': 'BR-MG', country_code: 'br' } }];
+  const d = await newPage(browser, { geocode: fora, nominatim: (r) => json(r, NOMI) });
+  await d.page.goto(BASE);
+  await d.page.click('#addrBtn');
+  await d.page.waitForSelector('#cityQ');
+  await d.page.keyboard.type('belo');
+  await d.page.waitForSelector('#cityList [role=option]');
+  await d.page.keyboard.press('Enter');
+  await d.page.waitForFunction(() => document.querySelector('#cityName')?.textContent === 'Belo Horizonte - MG');
+  assert.equal(d.log.nominatim.length, 1);
+  const u = new URL(d.log.nominatim[0]);
+  assert.equal(u.searchParams.get('q'), 'Belo Horizonte, MG');
+  assert.equal(u.searchParams.get('countrycodes'), 'br');
+  assert.ok(!POS_PAULISTA.test(d.log.nominatim[0]), 'a posição da pessoa não vai para o mapa de fora');
+  const g2 = JSON.parse(await d.page.evaluate(() => localStorage.getItem('imed_cidade')));
+  assert.deepEqual([g2.lat, g2.lng], [-19.923, -43.945]);
+  assert.deepEqual(d.errors, []);
+  await d.context.close();
 });
 
 await scenario('contador de visitas (?visitas=teste): a página inicial conta a visita e a cidade escolhida, nada mais', async () => {

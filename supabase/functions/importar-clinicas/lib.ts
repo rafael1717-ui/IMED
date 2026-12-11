@@ -274,7 +274,7 @@ export const UF_BY_STATE: Record<string, string> = {
 
 interface PhotonFeature { geometry?: { coordinates?: [number, number] }; properties?: Record<string, string | undefined> }
 
-// Cidade e estado de um ponto, pela busca reversa do Photon (OpenStreetMap).
+// Cidade e estado de um ponto, pela busca reversa do Photon (OpenStreetMap). Se ele não responder: cityFromNominatimReverse.
 export function cityFromReverse(json: { features?: PhotonFeature[] }): { city: string; uf: string } | null {
   for (const f of json?.features ?? []) {
     const p = f.properties ?? {};
@@ -302,12 +302,49 @@ export function pickAddressResult(json: { features?: PhotonFeature[] }, cityKey:
   return null;
 }
 
+/* ---- Nominatim: o segundo serviço de mapas do OpenStreetMap, usado quando o Photon não responde ---- */
+interface NominatimItem {
+  lat?: string | number; lon?: string | number; name?: string; category?: string; type?: string; addresstype?: string;
+  address?: Record<string, string | undefined>;
+}
+const nominatimUf = (a: Record<string, string | undefined>): string | undefined => {
+  const iso = String(a['ISO3166-2-lvl4'] ?? '').match(/^BR-([A-Z]{2})$/);
+  return iso ? iso[1] : UF_BY_STATE[nameKey(a.state ?? '')];
+};
+const nominatimCity = (a: Record<string, string | undefined>): string | undefined => a.city ?? a.town ?? a.village ?? a.municipality;
+
+// Cidade e estado de um ponto, pela busca reversa do Nominatim (format=jsonv2, zoom=10, addressdetails=1).
+// Fora do Brasil, sem cidade ou resposta de erro ({ error: ... }): null.
+export function cityFromNominatimReverse(json: unknown): { city: string; uf: string } | null {
+  const a = (json as NominatimItem | null)?.address;
+  if (!a || String(a.country_code ?? '').toLowerCase() !== 'br') return null;
+  const uf = nominatimUf(a), city = nominatimCity(a);
+  return uf && city ? { city, uf } : null;
+}
+
+// Ponto de um endereço pelo Nominatim, com as regras do Photon: só no Brasil, só no município certo e só rua ou
+// casa (bairro, cidade, CEP e estado não servem de endereço).
+export function pickNominatimAddress(list: unknown, cityKey: string, uf: string): LatLng | null {
+  const vago = ['postcode', 'state', 'region', 'state_district', 'country', 'city', 'town', 'village', 'municipality', 'county',
+    'suburb', 'neighbourhood', 'quarter', 'city_district', 'district', 'borough', 'hamlet', 'locality'];
+  for (const r of (Array.isArray(list) ? list : []) as NominatimItem[]) {
+    const a = r?.address ?? {};
+    const lat = Number(r?.lat), lng = Number(r?.lon);
+    if (String(a.country_code ?? '').toLowerCase() !== 'br' || !Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+    if (r?.lat == null || r?.lon == null || nominatimUf(a) !== uf) continue;
+    if (nameKey(nominatimCity(a) ?? '') !== cityKey) continue;
+    if (!a.road || vago.includes(String(r.addresstype ?? r.type ?? ''))) continue;
+    return { lat, lng };
+  }
+  return null;
+}
+
 export function addressQuery(e: { address_line: string | null; neighborhood: string | null }, city: string, uf: string): string | null {
   if (!e.address_line) return null;
   return [e.address_line, e.neighborhood, city, uf].filter(Boolean).join(', ');
 }
 
-/* ===== Chaves do Supabase: início (bloco igual em clinicas-proximas/lib.ts e importar-clinicas/lib.ts) ===== */
+/* ===== Chaves do Supabase: início (bloco igual no lib.ts de todas as funções: tests/chaves.test.mjs confere) ===== */
 // O Supabase põe as chaves do projeto nas variáveis de ambiente de toda Edge Function:
 // - novas: SUPABASE_PUBLISHABLE_KEYS e SUPABASE_SECRET_KEYS, um JSON com as chaves por nome
 //   ({"default":"sb_publishable_..."}). Vão SÓ no cabeçalho "apikey": não são tokens (JWT), e a documentação do

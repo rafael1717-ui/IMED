@@ -2,8 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  acceptedKeys, addressQuery, cityFromReverse, classify, cleanPhone, hasKey, keyHeaders, mapCnesRows, nameKey, namedKeys, newKeys,
-  pickAddressResult, PUBLISHABLE_VARS, publishableKey, SECRET_VARS, secretKey, shiftInfo, titleCase, validLocations, type CnesRow,
+  acceptedKeys, addressQuery, cityFromNominatimReverse, cityFromReverse, classify, cleanPhone, hasKey, keyHeaders, mapCnesRows, nameKey, namedKeys, newKeys,
+  pickAddressResult, pickNominatimAddress, PUBLISHABLE_VARS, publishableKey, SECRET_VARS, secretKey, shiftInfo, titleCase, validLocations, type CnesRow,
 } from './lib.ts';
 
 const base = (o: Partial<CnesRow>): CnesRow => ({
@@ -177,4 +177,35 @@ test('chaves: a secreta única sem JSON (SUPABASE_SECRET_KEY) vale como "default
   assert.equal(hasKey(new Headers({ apikey: SEC }), keys), true);
   // O JSON, quando existe, manda.
   assert.deepEqual(acceptedKeys(envDe({ SUPABASE_SECRET_KEYS: JSON.stringify({ default: SEC2 }), SUPABASE_SECRET_KEY: SEC }), SECRET_VARS), [SEC2]);
+});
+
+test('Nominatim (quando o Photon não responde): cidade de um ponto, só no Brasil', () => {
+  assert.deepEqual(cityFromNominatimReverse({ lat: '-22.9', lon: '-47.06', addresstype: 'municipality', name: 'Campinas',
+    address: { municipality: 'Campinas', state: 'São Paulo', 'ISO3166-2-lvl4': 'BR-SP', country_code: 'br' } }), { city: 'Campinas', uf: 'SP' });
+  assert.deepEqual(cityFromNominatimReverse({ address: { city: 'Brasília', state: 'Distrito Federal', country_code: 'br' } }), { city: 'Brasília', uf: 'DF' });
+  assert.deepEqual(cityFromNominatimReverse({ address: { town: 'Braço do Norte', state: 'Santa Catarina', country_code: 'BR' } }), { city: 'Braço do Norte', uf: 'SC' });
+  for (const v of [null, {}, { error: 'Unable to geocode' }, 'texto', { address: { city: 'Buenos Aires', state: 'Buenos Aires', country_code: 'ar' } },
+    { address: { state: 'São Paulo', country_code: 'br' } }, { address: { city: 'Campinas', country_code: 'br' } }]) {
+    assert.equal(cityFromNominatimReverse(v), null);
+  }
+});
+
+test('Nominatim: endereço só vale no município certo e só se for rua ou casa', () => {
+  const sp = { city: 'São Paulo', state: 'São Paulo', 'ISO3166-2-lvl4': 'BR-SP', country_code: 'br' };
+  const lista = [
+    { lat: '-23.55', lon: '-46.63', addresstype: 'suburb', name: 'Santa Cecília', address: { ...sp, suburb: 'Santa Cecília' } },
+    { lat: '-22.90', lon: '-43.17', addresstype: 'road', name: 'Avenida Angélica', address: { road: 'Avenida Angélica', city: 'Rio de Janeiro', state: 'Rio de Janeiro', country_code: 'br' } },
+    { lat: '-23.5408', lon: '-46.6560', addresstype: 'building', name: '', address: { ...sp, road: 'Avenida Angélica', house_number: '916', suburb: 'Santa Cecília' } },
+  ];
+  assert.deepEqual(pickNominatimAddress(lista, 'sao paulo', 'SP'), { lat: -23.5408, lng: -46.656 });
+  assert.deepEqual(pickNominatimAddress([{ lat: '-23.54', lon: '-46.65', addresstype: 'road', name: 'Avenida Angélica', address: { ...sp, road: 'Avenida Angélica' } }], 'sao paulo', 'SP'), { lat: -23.54, lng: -46.65 });
+  // Bairro, cidade, CEP, outro município, outro estado, fora do Brasil, sem coordenada, resposta estranha: nada.
+  assert.equal(pickNominatimAddress(lista.slice(0, 2), 'sao paulo', 'SP'), null);
+  assert.equal(pickNominatimAddress(lista, 'campinas', 'SP'), null);
+  assert.equal(pickNominatimAddress(lista, 'sao paulo', 'RJ'), null);
+  assert.equal(pickNominatimAddress([{ lat: '-23.5', lon: '-46.6', addresstype: 'postcode', address: { ...sp, road: 'Avenida Angélica', postcode: '01227-000' } }], 'sao paulo', 'SP'), null);
+  assert.equal(pickNominatimAddress([{ lat: '-23.5', lon: '-46.6', addresstype: 'city', name: 'São Paulo', address: sp }], 'sao paulo', 'SP'), null);
+  assert.equal(pickNominatimAddress([{ addresstype: 'road', address: { ...sp, road: 'Avenida Angélica' } }], 'sao paulo', 'SP'), null);
+  assert.equal(pickNominatimAddress([{ lat: '-34.6', lon: '-58.4', addresstype: 'road', address: { road: 'Avenida de Mayo', city: 'São Paulo', state: 'São Paulo', country_code: 'ar' } }], 'sao paulo', 'SP'), null);
+  for (const v of [null, {}, { error: 'x' }, 'texto', []]) assert.equal(pickNominatimAddress(v, 'sao paulo', 'SP'), null);
 });
