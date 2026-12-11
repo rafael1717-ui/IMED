@@ -89,13 +89,20 @@
 - **Produção em 11/11 (publicado, autorizado pelo dono):** `clinicas-proximas` **v8** (`verify_jwt=true`, como antes) =
   a fonte da v7 + o bloco `endereco-do-site`; as origens do site (atual e anteriores) valem SEMPRE, somadas às do segredo
   `ALLOWED_ORIGINS` (exista ele ou não). Cópia exata do que está no ar em `supabase/implantado/clinicas-proximas/`
-  (o `trocar-endereco.mjs` mantém o bloco de lá também); a versão com as chaves novas (`supabase/functions/`) segue sem
-  publicar. `link-admin` **v3** (`verify_jwt=false`) = `supabase/functions/link-admin/` (retorno no atual e nos anteriores;
+  (o `trocar-endereco.mjs` mantém o bloco de lá também); a versão com as chaves novas (`supabase/functions/`) só foi
+  publicada em 11/12 (abaixo). `link-admin` **v3** (`verify_jwt=false`) = `supabase/functions/link-admin/` (retorno no atual e nos anteriores;
   padrão no atual). `importar-clinicas` v8 sem mudança (≈ commit `6c130129`; só o User-Agent cita o endereço antigo).
   Conferido pelo banco (pg_net): Origin novo → 200 (status e busca, só com a chave publishable no `apikey`, como o site
   manda), Origin antigo → 200, origem estranha → 403 `origin_not_allowed`; `link-admin` sem token → 403. As respostas
   de teste (ids 324–330 em `net._http_response`, sem segredo) ficaram: o apagar pediu confirmação que não foi respondida
   (o pg_net limpa sozinho depois de algumas horas).
+- **Produção em 11/12 (publicado, autorizado pelo dono em 09/12):** as três funções com as chaves novas e
+  `verify_jwt=false` — `importar-clinicas` **v9** (09/12), `clinicas-proximas` **v9** e `link-admin` **v5** (11/12).
+  Cópia exata do que foi enviado, a nota das 2 linhas do `importar-clinicas/lib.ts` e a volta de cada uma em
+  `supabase/implantado/` (README). Conferido pelo banco (pg_net): `clinicas-proximas` `status` → chaves "nova"/"nova"
+  e o importador aceitando a chave secreta dela; "Campinas, SP" → `via: banco`; origem estranha → 403
+  `origin_not_allowed`; sem chave → 401; busca com dados reais; `importar-clinicas` `ping` com o token interno → 200,
+  sem chave → 403; `link-admin` `ping` → `chave: nova`, `banco: true`, `login: 200`, sem token → 403.
 - **Para o site novo funcionar inteiro** (com o dono): Auth → URL Configuration (Site URL e Redirect URLs
   `https://rafael1717-ui.github.io/IMED/**`); sem isso a entrada por link e "Esqueci a senha" não voltam para o site novo.
 
@@ -216,15 +223,20 @@
   por 5 minutos. CSP: `nominatim.openstreetmap.org` só em `index.html` e `perto.html`. Privacidade: item "Nominatim".
   Testes: `tests/geo-reserva.test.mjs`, cenários em `e2e-perto.mjs` e `e2e-inicio.mjs` (opções `cidadeLocais` e
   `nominatim` dos simuladores; padrão: sem locais e Nominatim fora do ar).
-- **Servidor (neste ramo; na produção só depois do "pode publicar"):** as mesmas regras em `clinicas-proximas/lib.ts`
+- **Servidor (no ar desde 11/12):** as mesmas regras em `clinicas-proximas/lib.ts`
   (`matchCity`, `centerOfRows`, `fromNominatim`, Photon → Nominatim com pausa de 10 min no Photon, fila de 1 pedido
   por 1,1 s ao Nominatim) e no importador (`cityFromNominatimReverse`, `pickNominatimAddress`).
-- A nota antiga "Nominatim bloqueia servidores do Supabase" vale para as Edge Functions (não foi conferida de novo);
-  o banco (outro endereço de saída) foi atendido em 09/12. Por isso a reserva principal é o navegador da pessoa.
+- **Conferido na produção (10 e 11/12): o Photon E o Nominatim recusam as Edge Functions** (`photon.komoot.io 403;
+  nominatim.openstreetmap.org 403` no `ping` do importador). O banco (outro endereço de saída) foi atendido pelo
+  Nominatim em 09/12. Efeitos: cidade escrita com o estado sai pelo banco (`via: banco`); CEP e endereço no servidor
+  caem no centro da cidade com `precision: cidade` (o site resolve o endereço pelo navegador, `geo-reserva.js`);
+  o importador `garantir` de um ponto novo devolve `cidades: [null]` (não descobre a cidade) e os locais sem
+  coordenada (247) ficam parados. Saídas possíveis, decisão do dono: chave do Google Maps (custo) ou chamar o
+  Nominatim pelo banco (`pg_net`), com migração aprovada.
 
 ## Limitações conhecidas do ambiente do Claude
 - A sessão na nuvem não acessa supabase.co, IBGE, CNES nem Photon diretamente; usar o conector Supabase (SQL/MCP).
-- Overpass/Nominatim bloqueiam servidores do Supabase → OpenStreetMap roda no navegador.
+- Overpass, Nominatim e Photon bloqueiam as Edge Functions do Supabase (conferido em 11/12) → OpenStreetMap roda no navegador.
 - Para testar chamadas HTTP pelo banco: extensão `http` (instalar só para o teste e remover depois).
 - No modo automático, envio forçado (`push -f`) é bloqueado: a cópia de segurança em `wip/melhorias` é um commit com
   dois pais (HEAD e a ponta antiga da wip), enviado sem forçar. Commits de trabalho de agentes: testar e

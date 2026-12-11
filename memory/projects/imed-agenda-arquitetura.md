@@ -1448,6 +1448,16 @@ site; `VERSION` do `sw.js` (arquivos novos no `CORE`); todos os testes; commit n
     os webhooks de saída (fila `outbox`, regras contra SSRF); reconciliação diária; tirar da venda o item cuja integração
     está atrasada ou fora do ar e os alertas de saúde na central (6.2) e por e-mail; impedir que um item externo passe
     a atender mais de uma pessoa; limite por IP medido no gateway.
+  - Revisão de 11/12 (leitura da função, da porta `agenda_api_call`, das funções do painel e das permissões; Banco e
+    Testes verdes): sem achado que impeça. Pontos anotados: (1) o limite de recusas por IP usa o primeiro endereço do
+    `X-Forwarded-For`, que quem chama pode escrever: serve de freio, não de barreira, e alguém poderia segurar por 1
+    minuto o IP de uma clínica; resolver na 6.1b com o limite no gateway (ou `cf-connecting-ip`, depois de conferir o
+    que o Supabase entrega); (2) a assinatura não cobre o caminho nem o `Idempotency-Key` (6.1-n): quem captura um
+    pedido já tem a chave, então o ganho é só a integridade do corpo; (3) `auth.role() = 'service_role'` com a chave secreta nova: na produção, em 11/12, a função
+    `check_internal_token` (só do `service_role`) respondeu às funções publicadas com a chave nova, ou seja, o pedido
+    chega ao banco com esse papel; mesmo assim, a primeira chamada de `GET /v1/status-sincronizacao` depois de
+    publicar confirma; (4) nenhuma outra migração pendente (5.3, Minha Saúde, 4.2 parte 2) mexe
+    em `private.agenda_audit`, `private.agenda_write_guard` nem em `occupancy_kind_busy_ck`: a ordem entre elas é livre.
   - Publicar (com a aprovação do dono, nesta ordem): aplicar `agenda_integracao` (os passos do `banco.yml`), publicar a
     função (`supabase functions deploy agenda-api --no-verify-jwt --project-ref pyoqiecupxhdzigjudyd`) e, por último, o
     site. O site novo com o banco antigo só mostra "Em breve" na aba.
