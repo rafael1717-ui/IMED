@@ -72,13 +72,14 @@ select pg_temp.servidor();
 select is(public.mapas_pedir('endereco', '{"q": "Rua A, 100, Campinas, SP"}', pg_temp.agente()) ->> 'status', 'busy', 'outro pedido em menos de 1,1 s: espera');
 select ok((public.mapas_pedir('endereco', '{"q": "Rua A, 100, Campinas, SP"}', pg_temp.agente()) ->> 'retry_ms')::integer between 50 and 1100, 'e diz quanto falta (até 1,1 s)');
 
--- o endereço: só no Brasil, texto codificado pelo banco
+-- o endereço: só no Brasil, texto codificado pelo banco (o pg_net escreve o código em minúsculas: %c3%a9;
+-- as duas formas valem o mesmo, por isso a comparação não olha maiúscula/minúscula)
 select pg_temp.dono();
 select pg_temp.liberar();
 select pg_temp.servidor();
 insert into t_ids select 'endereco', (public.mapas_pedir('endereco', '{"q": "Rua José Paulino, 1234, Centro, Campinas, SP"}', pg_temp.agente()) ->> 'id')::bigint;
 select pg_temp.dono();
-select ok((select q.url ~ '^https://nominatim\.openstreetmap\.org/search\?' and q.url ~ '(\?|&)countrycodes=br(&|$)' and q.url ~ '(\?|&)q=Rua%20Jos%C3%A9%20Paulino' and q.url !~ '[ \n]'
+select ok((select q.url ~ '^https://nominatim\.openstreetmap\.org/search\?' and q.url ~ '(\?|&)countrycodes=br(&|$)' and q.url ~* '(\?|&)q=Rua(%20|\+)Jos%C3%A9(%20|\+)Paulino' and q.url !~ '[ \n]'
            from net.http_request_queue q where q.id = (select id from t_ids where nome = 'endereco')),
           'o endereço vai ao Nominatim, só no Brasil, com o texto codificado');
 
