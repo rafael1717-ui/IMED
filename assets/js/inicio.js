@@ -478,19 +478,32 @@ document.addEventListener('keydown', (e) => {
 const head = (t) => `<div class="sh-head"><h3>${t}</h3><button class="x" type="button" data-close aria-label="Fechar"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></div>`;
 
 // Centro da cidade pela mesma geocodificação da busca (Edge Function clinicas-proximas, action geocode).
-async function geocode(q) {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 15000);
-  try {
-    const res = await fetch(`${C.functionsUrl}/clinicas-proximas`, {
-      method: 'POST', signal: ctrl.signal,
-      headers: C.supabaseHeaders(null, { 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ action: 'geocode', q }),
-    });
-    const g = await res.json().catch(() => null);
-    if (!res.ok || !g?.ok || !Number.isFinite(g.lat) || !Number.isFinite(g.lng)) throw new Error('geocode');
-    return g;
-  } finally { clearTimeout(timer); }
+// Se o serviço de mapas do servidor não responder, a reserva (geo-reserva.js, baixada só nessa hora) acha o centro
+// pelo próprio banco do IMED ou pelo Nominatim. cidade: a linha do seletor ({ ibge, name, uf }), quando houver.
+let geoFora = 0; // quando o servidor avisou que o serviço de mapas dele está fora: por 5 min a reserva vai direto
+async function geocode(q, cidade = null) {
+  if (Date.now() - geoFora > 300000) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 15000);
+    try {
+      const res = await fetch(`${C.functionsUrl}/clinicas-proximas`, {
+        method: 'POST', signal: ctrl.signal,
+        headers: C.supabaseHeaders(null, { 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ action: 'geocode', q }),
+      });
+      const g = await res.json().catch(() => null);
+      if (res.ok && g?.ok && Number.isFinite(g.lat) && Number.isFinite(g.lng)) return g;
+      if (g?.error === 'geocoder_unavailable') geoFora = Date.now();
+      // Texto que o servidor recusou ou não achou, ou buscas demais: a reserva não insiste.
+      if ([400, 404, 429].includes(res.status)) throw new Error('geocode');
+    } catch (e) {
+      if (e?.message === 'geocode') throw e;
+    } finally { clearTimeout(timer); }
+  }
+  const R = await import('./geo-reserva.js');
+  const g = await R.localizar(q, { rpc, cidade });
+  if (!Number.isFinite(g?.lat) || !Number.isFinite(g?.lng)) throw new Error('geocode');
+  return g;
 }
 
 // Leaflet (o mapa da tela "Clínicas perto de você"): só quando o mapa vai aparecer.
