@@ -1,10 +1,9 @@
 -- iMed Agenda, fase 5.3 ("Avisos": confirmação, cancelamento, remarcação e lembretes de 24 h e de 2 h), 13/11/2026.
 -- Arquitetura: memory/projects/imed-agenda-arquitetura.md (§10 Notificações, §8 "fila de saída", §14 item 5.3).
 -- Volta: supabase/volta/<mesmo nome>.sql (tira tudo o que esta migração cria; os avisos gravados somem com a tabela).
--- NOME PROVISÓRIO, AINDA NÃO APLICADA NA PRODUÇÃO (13/11/2026; ao aplicar, tire esta marca): só entra com a
--- aprovação do dono. Ao aplicar, siga os 5 passos de "Ao aplicar uma migração provisória na produção" do
--- .github/workflows/banco.yml (renomear esta e a volta com a versão que o conector gravar, tirar esta marca, tirar o
--- nome de PENDENTES_NA_PRODUCAO, renomear as outras provisórias para depois dela e trocar ULTIMA_NA_PRODUCAO).
+-- Aplicada na produção em 11/12/2026, com a aprovação do dono ("pode publicar"), com o envio desligado; o nome do
+-- arquivo é a versão que o banco gravou (o texto gravado lá é este, com a marca de nome provisório que havia no
+-- lugar destas linhas: só comentário mudou).
 --
 -- Em linguagem simples: quando um agendamento da agenda nova é confirmado, cancelado, remarcado ou precisa ser
 -- remarcado, o banco passa a PREPARAR os avisos (para o paciente e para a clínica) e os lembretes de 24 h e de 2 h

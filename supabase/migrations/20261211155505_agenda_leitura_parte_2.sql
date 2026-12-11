@@ -13,14 +13,10 @@
 --   pelo site (INSERT das 23 colunas) não muda.
 -- Pode rodar de novo sem erro e sem mudar nada. Volta: supabase/volta/<versão>_agenda_leitura_parte_2.sql (só o
 -- fechamento; a parte 1 tem a volta dela).
--- NOME PROVISÓRIO, AINDA NÃO APLICADA NA PRODUÇÃO (05/11/2026; ao aplicar, tire esta marca): a parte 1 entrou como 20261105050257_agenda_leitura_parte_1; este
--- arquivo e a volta dele têm nome provisório (era 20261105050258; em 13/11, com a 4.3, a 4.4, os feriados e a 5.1
--- aplicadas, passou para 20261113130000; com a 5.2 (20261113162250_agenda_pacote), para 20261113170000; e em 17/11, com a
--- receita (20261117073303_ws_receita) e os valores da teleconsulta (20261117205505_tele_valores), para 20261117210000,
--- sempre depois delas: passo 4 do banco.yml). Só entra uns dias depois do painel novo no ar e conferido, com NOVA autorização
--- do dono (decisão 4.2-g). Ao aplicar, siga os 5 passos de "Ao aplicar uma migração provisória na produção" do
--- .github/workflows/banco.yml (renomear esta e a volta com a versão que o conector gravar, tirar esta marca, tirar o
--- nome de PENDENTES_NA_PRODUCAO, renomear as outras provisórias para depois dela e trocar ULTIMA_NA_PRODUCAO).
+-- Aplicada na produção em 11/12/2026, com a aprovação do dono ("pode publicar"), uns dias depois do painel novo no ar (decisão 4.2-g);
+-- a parte 1 entrou em 05/11 como 20261105050257_agenda_leitura_parte_1; o nome do
+-- arquivo é a versão que o banco gravou (o texto gravado lá é este, com a marca de nome provisório que havia no
+-- lugar destas linhas: só comentário mudou).
 --
 -- Conferir na produção depois desta parte (só leitura; tem de dar true):
 --   select (select qual from pg_policies where tablename = 'appointment_requests' and policyname = 'clinica ve pedidos para ela') = 'false'

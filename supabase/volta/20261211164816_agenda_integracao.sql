@@ -1,4 +1,4 @@
--- VOLTA da migração 20261209180000_agenda_integracao (iMed Agenda, fase 6.1a: fundação da integração com o sistema
+-- VOLTA da migração 20261211164816_agenda_integracao (iMed Agenda, fase 6.1a: fundação da integração com o sistema
 -- da clínica). Tem o mesmo nome da migração (a volta de uma migração provisória é renomeada junto com ela).
 -- Em linguagem simples: desfaz a 6.1a inteira. Somem as integrações, as referências externas, os eventos de
 -- sincronização, as sequências das fotos, as funções da API e do painel e o job de retenção; os recursos voltam a

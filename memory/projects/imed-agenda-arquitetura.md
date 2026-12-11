@@ -1224,9 +1224,9 @@ site; `VERSION` do `sw.js` (arquivos novos no `CORE`); todos os testes; commit n
   **Feita em 05/11/2026 (parte 1 na produção):** migração `20261105050257_agenda_leitura_parte_1` (funções novas, gatilho
   `appointment_items_fecha_conflitos` ENABLE ALWAYS, `access_log_uq` com o motivo, `agenda_reschedule` e
   `agenda_request_detail` trocadas; 53 funções `agenda_*`), site no ar (`agenda.js` fora do CORE do `sw.js`, v31). A
-  **parte 2** (`20261117210000_agenda_leitura_parte_2`, nome provisório: fecha a leitura direta da clínica) fica
-  pendente de nova autorização do dono, uns dias depois do painel conferido (decisão 4.2-g). Até lá o painel lê pelas
-  funções e a leitura direta continua aberta como reserva.
+  **parte 2** (fecha a leitura direta da clínica) entrou na produção em **11/12/2026** como
+  `20261211155505_agenda_leitura_parte_2`, com a autorização do dono (decisão 4.2-g; md5 do texto gravado igual ao do
+  arquivo testado; "Conferir na produção" verdadeiro). O painel lê só pelas funções, com registro de quem leu.
 - **4.3 Atualização automática e painel gerencial.** `assets/js/tempo-real.js`, evento `imed:token` no `auth.js`, CSP com
   `wss`, consulta periódica de `agenda_version`, "Precisa de atenção", painéis operacional e financeiro. Testes: 7 (e2e),
   `tests/tempo-real.test.mjs`, a11y. Dono: desligar "Allow public access" do Realtime.
@@ -1390,11 +1390,12 @@ site; `VERSION` do `sw.js` (arquivos novos no `CORE`); todos os testes; commit n
 - **5.3 Avisos.** `<ts>_agenda_avisos` (`notifications`, `notification_rules`, `outbox` com FIFO), Edge Function `agenda-saida`
   (+ `lib.test.ts`), cron `imed-agenda-saida`; canais `sem_canal` até o dono liberar; Web Push opcional. Testes: Deno,
   `510_avisos.sql`.
-  **Feita em 13 e 14/11/2026 no ramo `ci/agenda-5-3` (não publicada; nada aplicado na produção; o envio nasce desligado):**
+  **Feita em 13 e 14/11/2026 no ramo `ci/agenda-5-3`; na produção desde 11/12/2026 (migração
+  `20261211160231_agenda_avisos` e o site; o envio continua desligado e a função `agenda-saida` não está publicada):**
   - Em uma frase: o banco PREPARA os avisos (confirmação, cancelamento, remarcação, "a clínica precisou alterar" e os
     lembretes de 24 h e de 2 h); enviar é da função `agenda-saida`, que não está publicada. Com o envio desligado, o
     aviso que chega à hora é fechado como `sem_canal`, nunca como "enviada". Nenhum texto do site do paciente mudou.
-  - Banco: **migração provisória `20261117220000_agenda_avisos`** (só aditiva; volta; pgTAP `510_avisos.sql`, 71
+  - Banco: **migração `20261211160231_agenda_avisos`** (aplicada em 11/12/2026; só aditiva; volta; pgTAP `510_avisos.sql`, 71
     conferências). `agenda.notifications` (sem e-mail e sem telefone: o destino é lido do pedido ou do cadastro da
     clínica só na hora do envio) e `agenda.notification_rules`; gatilho `appointment_requests_avisos` (depois de INSERT
     ou de UPDATE de `status`/`slot_start`, só no pedido com `uses_resources`; erro vira aviso no log e não derruba a
@@ -1444,11 +1445,11 @@ site; `VERSION` do `sw.js` (arquivos novos no `CORE`); todos os testes; commit n
 - **6.1 API.** `<ts>_agenda_integracao` (integrações, chaves em hash, `external_refs` com lápide, `sync_events`,
   `snapshot_seq`, autoridade por recurso, `occupancy.external_ref_id`, saúde, reconciliação), Edge Function `agenda-api`
   (`index.ts`, `lib.ts`, `lib.test.ts`), aba "Integração" no painel (chave mostrada uma vez, saúde, eventos). Teste: 10.
-- **6.1a Fundação da API (feita em 09/12/2026 no ramo `ci/agenda-6-1`; só no código, nada na produção).** A clínica cria
+- **6.1a Fundação da API (feita em 09/12/2026 no ramo `ci/agenda-6-1`; na produção desde 11/12/2026: migração, função
+  `agenda-api` versão 1 com `verify_jwt` desligado e o site; nenhuma integração criada ainda).** A clínica cria
   a integração no painel, recebe a chave uma vez e o sistema dela passa a avisar os horários ocupados, criar e tirar
   bloqueios e ler os horários livres. Nenhum dado de paciente entra nem sai por aqui.
-  - Banco: `20261209180000_agenda_integracao` (nome provisório; só acréscimo, com volta e na lista
-    `PENDENTES_NA_PRODUCAO`). Tabelas `agenda.integrations` (prefixo + `sha256` do segredo, segunda chave para a troca),
+  - Banco: `20261211164816_agenda_integracao` (aplicada em 11/12/2026; só acréscimo, com volta). Tabelas `agenda.integrations` (prefixo + `sha256` do segredo, segunda chave para a troca),
     `external_refs` (com lápide), `sync_events` (só contagens e códigos: um CHECK limita as chaves do `payload`) e
     `snapshot_seq`; colunas `resources.authority`/`integration_id` e `occupancy.external_ref_id`. Porta única
     `agenda_api_call(p_prefix, p_secret_hash, p_action, p_body, p_idem)` (só service_role) com as ações `status`,

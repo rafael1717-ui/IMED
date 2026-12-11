@@ -140,7 +140,7 @@ test('a página: só as funções que precisa, nada novo guardado no aparelho, s
 });
 
 test('o banco: guardar nasce desligado, só o código do aparelho prova, e nada do conteúdo da consulta sai', () => {
-  assert.match(MIG, /NOME PROVISÓRIO, AINDA NÃO APLICADA NA PRODUÇÃO/);
+  assert.match(MIG, /Aplicada na produção em 11\/12\/2026/);
   assert.match(MIG, /where s\.key = 'saude_guardar' and s\.value = 'ligado'/);
   assert.doesNotMatch(MIG, /insert into private\.app_settings/, 'a migração não liga o interruptor');
   assert.match(MIG, /x\.token_hash = encode\(extensions\.digest\(p_token, 'sha256'\), 'hex'\) and x\.anonymized_at is null/);

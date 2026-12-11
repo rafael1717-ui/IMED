@@ -642,7 +642,7 @@ Atesta CFM: obrigação suspensa por decisão judicial (CFM, 29/07/2025 **[a con
 - Excluir conta: aviso de que o prontuário fica guardado por obrigação legal.
 - Cópia completa das notas: D10 (com prazo e trilha em qualquer caso).
 
-#### 6.5.1 Etapa 1: como ficou (14/11/2026, ramo `ci/minha-saude-1`, **não publicado**)
+#### 6.5.1 Etapa 1: como ficou (14/11/2026, ramo `ci/minha-saude-1`; **no ar desde 11/12/2026**, com "guardar na conta" desligado)
 
 Feita só com o que **já é do paciente hoje**, porque a identidade do paciente e o TCLE v3 (§4.2, fase 2.2) dependem do
 advogado. Não cria histórico médico e não mostra nada do prontuário.
@@ -654,7 +654,7 @@ advogado. Não cria histórico médico e não mostra nada do prontuário.
   avaliar continuam em `conta.html`, para onde o link leva), **Consultas e documentos** (as teleconsultas deste aparelho
   pelo código secreto que já fica nele + as guardadas na conta; ver documentos, baixar o PDF assinado, "Conferir
   autenticidade") e **Na minha conta** (o que está guardado, com "Tirar da minha conta").
-- **Banco:** migração provisória `20261117230000_ws_minha_saude` (só aditiva, com volta e pgTAP `520_minha_saude.sql`):
+- **Banco:** migração `20261211161417_ws_minha_saude` (aplicada em 11/12/2026; só aditiva, com volta e pgTAP `520_minha_saude.sql`):
   tabela `prontuario.saude_vinculos` (conta, consulta, alcance `consulta`, prova `codigo_do_aparelho`, criado/tirado; uma
   consulta só fica guardada em **uma** conta por vez) e as funções `saude_guardar(consulta, código)`,
   `saude_vinculo_revogar`, `saude_minhas_consultas`, `saude_documentos`, `saude_documento_pdf` (só `authenticated`; sessão

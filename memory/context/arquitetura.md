@@ -103,6 +103,13 @@
   e o importador aceitando a chave secreta dela; "Campinas, SP" → `via: banco`; origem estranha → 403
   `origin_not_allowed`; sem chave → 401; busca com dados reais; `importar-clinicas` `ping` com o token interno → 200,
   sem chave → 403; `link-admin` `ping` → `chave: nova`, `banco: true`, `login: 200`, sem token → 403.
+- **`agenda-api` versão 1 (11/12, autorizada pelo dono no mesmo dia):** a porta do sistema da clínica (6.1a), com
+  `verify_jwt=false` (confere a chave da integração e chama `agenda_api_call` com a chave secreta nova). O que subiu é
+  igual ao arquivo testado (md5 dos dois arquivos); cópia em `supabase/implantado/agenda-api/`. Conferido pelo banco
+  (pg_net): sem chave, chave fora do formato e chave desconhecida → 401 `unauthorized`; endereço que não existe → 404.
+  Endereço: `<functions_url>/agenda-api/v1/...`. A `agenda-saida` (envio dos avisos) **não** foi publicada: precisa do
+  e-mail do IMED num domínio verificado, dos segredos `RESEND_API_KEY` e `AVISOS_EMAIL_FROM` e do token interno
+  `agenda_saida` em `private.app_tokens`; até lá `avisos.envio_ligado` fica 0 e o aviso vencido fecha "sem canal".
 - **Para o site novo funcionar inteiro** (com o dono): Auth → URL Configuration (Site URL e Redirect URLs
   `https://rafael1717-ui.github.io/IMED/**`); sem isso a entrada por link e "Esqueci a senha" não voltam para o site novo.
 
@@ -294,10 +301,11 @@ node tests/e2e-perto.mjs   # e e2e-inicio, e2e-local, e2e-conta, e2e-clinica
   aplicar uma, os 5 passos escritos ao lado dessa lista (renomear com a versão gravada, tirar a marca, tirar da lista,
   renomear as outras provisórias para depois dela, trocar `ULTIMA_NA_PRODUCAO`); o que faltar, o `banco.yml` reprova
   ("Provisória fora do lugar" ou "Provisória antes da produção").
-  Estado em 05/11/2026: a parte 1 está na produção como `20261105050257_agenda_leitura_parte_1` (md5 do arquivo igual
-  ao de `schema_migrations.statements`); a parte 2 (`20261117210000_agenda_leitura_parte_2`, nome provisório) ainda
-  NÃO foi aplicada — fecha a leitura direta de pedidos/horários/bloqueios pela clínica (REVOKE + policies `false`) e
-  só entra com nova autorização do dono.
+  Estado em 11/12/2026: a parte 1 está na produção como `20261105050257_agenda_leitura_parte_1` e a parte 2 como
+  `20261211155505_agenda_leitura_parte_2` (fecha a leitura direta de pedidos/horários/bloqueios pela clínica: REVOKE +
+  policies `false`), as duas com o md5 do arquivo igual ao de `schema_migrations.statements`. No mesmo dia entraram
+  `20261211160231_agenda_avisos` (5.3), `20261211161417_ws_minha_saude` e `20261211164816_agenda_integracao` (6.1a):
+  `ULTIMA_NA_PRODUCAO` = `20261211164816` e nenhuma migração provisória sobrando (`PENDENTES_NA_PRODUCAO` vazia).
 - **Impressão digital** (`tests/banco/catalogo.sql`, só SELECT): uma linha por objeto (função, tabela, policy,
   job...) com hash da definição normalizada. O resumo por tipo sai no "Resumo do banco" para F0 e F1. Para conferir a
   produção: rodar no conector o SELECT de resumo

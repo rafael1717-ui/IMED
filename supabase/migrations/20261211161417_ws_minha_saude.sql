@@ -1,10 +1,9 @@
 -- "Minha Saúde", etapa 1 (a página do paciente com o que já é dele), 14/11/2026. Arquitetura:
 -- memory/projects/imed-workspace-arquitetura.md (§6.5 "Minha Saúde" e a regra R4-b de vínculo; "Minha Saúde, etapa 1:
 -- como ficou"). Volta: supabase/volta/<mesmo nome>.sql.
--- NOME PROVISÓRIO, AINDA NÃO APLICADA NA PRODUÇÃO (14/11/2026; ao aplicar, tire esta marca): só entra com a
--- aprovação do dono. Ao aplicar, siga os 5 passos de "Ao aplicar uma migração provisória na produção" do
--- .github/workflows/banco.yml (renomear esta e a volta com a versão que o conector gravar, tirar esta marca, tirar o
--- nome de PENDENTES_NA_PRODUCAO, renomear as outras provisórias para depois dela e trocar ULTIMA_NA_PRODUCAO).
+-- Aplicada na produção em 11/12/2026, com a aprovação do dono ("pode publicar"), com o "guardar na conta" desligado; o nome do
+-- arquivo é a versão que o banco gravou (o texto gravado lá é este, com a marca de nome provisório que havia no
+-- lugar destas linhas: só comentário mudou).
 --
 -- Em linguagem simples: hoje o paciente da teleconsulta não tem conta. O aparelho guarda um código secreto da
 -- consulta e é com ele que o paciente vê os documentos (receita, atestado, pedido de exames...). Trocou de aparelho,

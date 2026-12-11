@@ -188,6 +188,11 @@ test('cópia do que está no ar (supabase/implantado): as três funções, com o
     assert.ok(read(`supabase/implantado/${f}/lib.ts`).includes('Chaves do Supabase: início'), `${f}: lib.ts com as chaves novas`);
   }
   assert.match(read('supabase/implantado/README.md'), /\| `clinicas-proximas` \| \d+ \| \d\d\/\d\d\/\d{4} \| desligado \|/);
+  // A agenda-api (sem página que a chame: não tem o bloco do endereço) também tem a cópia dos dois arquivos e a linha.
+  assert.ok(read('supabase/implantado/agenda-api/index.ts').includes("from './lib.ts'"));
+  assert.ok(read('supabase/implantado/agenda-api/lib.ts').includes('Chaves do Supabase: início'));
+  assert.ok(!/github\.io/.test(read('supabase/implantado/agenda-api/index.ts')), 'agenda-api: sem endereço do site');
+  assert.match(read('supabase/implantado/README.md'), /\| `agenda-api` \| \d+ \| \d\d\/\d\d\/\d{4} \| desligado \|/);
 });
 
 test('scripts e workflows não têm o endereço escrito: leem do config.js', () => {

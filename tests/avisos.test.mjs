@@ -113,7 +113,7 @@ test('o banco: o envio nasce desligado, a fila é só do servidor e a tabela nã
     'next_try_at', 'claimed_at', 'last_error', 'provider_message_id', 'created_at', 'sent_at', 'closed_at'], 'sem coluna de e-mail, telefone, nome ou destino');
   assert.match(tabela, /last_error text check \(last_error is null or last_error ~ '\^\[a-z0-9_\.:-\]\{1,60\}\$'\)/, 'o erro é um código, nunca texto livre');
   assert.match(MIG, /exception when others then\n    raise warning 'agenda_notify_request: avisos não preparados/, 'erro ao preparar o aviso não derruba a marcação');
-  assert.match(MIG, /NOME PROVISÓRIO, AINDA NÃO APLICADA NA PRODUÇÃO/);
+  assert.match(MIG, /Aplicada na produção em 11\/12\/2026/);
 });
 
 test('a função do servidor: não publicada, com o roteiro de ligar; resposta só com contagens', () => {

@@ -20,10 +20,9 @@
 --      reconhece a limpeza em cascata da referência externa (como já faz com o balcão e os bloqueios).
 -- Só acrescenta. Pode rodar de novo sem erro e sem mudar nada. Nenhuma clínica tem integração: o site continua igual.
 -- Volta: supabase/volta/<versão>_agenda_integracao.sql
--- NOME PROVISÓRIO, AINDA NÃO APLICADA NA PRODUÇÃO (09/12/2026; ao aplicar, tire esta marca): este arquivo e a volta
--- dele têm nome provisório. Ao aplicar, siga os 5 passos de "Ao aplicar uma migração provisória na produção" do
--- .github/workflows/banco.yml (renomear esta e a volta com a versão que o conector gravar, tirar esta marca, tirar o
--- nome de PENDENTES_NA_PRODUCAO, renomear as outras provisórias para depois dela e trocar ULTIMA_NA_PRODUCAO).
+-- Aplicada na produção em 11/12/2026, com a aprovação do dono ("pode publicar"), sem nenhuma integração criada; o nome do
+-- arquivo é a versão que o banco gravou (o texto gravado lá é este, com a marca de nome provisório que havia no
+-- lugar destas linhas: só comentário mudou).
 --
 -- Conferir na produção depois de aplicar (só leitura; tem de dar true):
 --   select to_regclass('agenda.integrations') is not null and to_regclass('agenda.external_refs') is not null
