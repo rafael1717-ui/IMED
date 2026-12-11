@@ -4,7 +4,8 @@
 //
 // Só o próprio servidor chama esta função, com a chave secreta do projeto. A busca "clinicas-proximas" manda
 // os pontos onde o paciente está procurando; aqui se descobre o município de cada ponto (Photon ou, se ele
-// não responder, Nominatim: os dois serviços públicos do OpenStreetMap; + IBGE) e, se ele ainda não foi importado (ou
+// não responder, Nominatim: os dois serviços públicos do OpenStreetMap; se os dois recusarem este servidor, o pedido
+// ao Nominatim sai do banco, pela "ponte dos mapas"; + IBGE) e, se ele ainda não foi importado (ou
 // se a importação tem mais de 30 dias), a importação roda em segundo plano. Estabelecimentos sem coordenada confiável
 // no CNES são localizados pelo endereço aos poucos, um por segundo, para respeitar esses serviços públicos.
 //
@@ -25,7 +26,7 @@
 
 import {
   acceptedKeys, addressQuery, CNES_TYPES, cityFromNominatimReverse, cityFromReverse, hasKey, keyHeaders, mapCnesRows, nameKey, pickAddressResult, pickNominatimAddress,
-  SECRET_VARS, secretKey, type CnesRow,
+  ponteLeitura, pontePedido, pontoDaPonte, SECRET_VARS, secretKey, type CnesRow,
 } from './lib.ts';
 
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void } | undefined;
@@ -70,29 +71,63 @@ async function getJson(url: string, ms = 20000): Promise<any> {
 }
 
 /* ---------------- serviços de mapas (OpenStreetMap) ---------------- */
-// O Photon primeiro; se ele não responder (recusa, queda ou demora), o Nominatim. Depois de uma falha, o Photon fica
-// 10 minutos sem ser chamado. Sem resposta de nenhum, o erro sobe e nada é gravado (tenta de novo depois).
-const MAPAS = { photonFora: 0, ultimo: null as string | null, erro: null as string | null };
-async function mapas<T>(photon: () => Promise<T>, reserva: () => Promise<T>): Promise<T> {
-  let erro = 'photon em pausa';
+// O Photon primeiro; se ele não responder (recusa, queda ou demora), o Nominatim; se ele também não, a ponte (o mesmo
+// pedido ao Nominatim, saindo do banco: os dois serviços recusam os servidores das funções desde 12/2026, e o banco
+// sai para a internet por outro endereço). Depois de uma falha, o serviço fica 10 minutos sem ser chamado daqui.
+// Sem resposta de nenhum, o erro sobe e nada é gravado (tenta de novo depois).
+const MAPAS = { photonFora: 0, nominatimFora: 0, ultimo: null as string | null, erro: null as string | null };
+const motivo = (err: unknown) => String(err instanceof Error ? err.message : err);
+async function mapas<T>(photon: () => Promise<T>, reserva: () => Promise<T>, pelaPonte: () => Promise<T>): Promise<T> {
+  const erros: string[] = [];
   if (Date.now() >= MAPAS.photonFora) {
     try {
       const r = await photon();
       MAPAS.ultimo = 'photon';
       return r;
     } catch (err) {
-      erro = String(err instanceof Error ? err.message : err);
+      erros.push(motivo(err));
       MAPAS.photonFora = Date.now() + 10 * 60_000;
     }
-  }
+  } else erros.push('photon em pausa');
+  if (Date.now() >= MAPAS.nominatimFora) {
+    try {
+      const r = await reserva();
+      MAPAS.ultimo = 'nominatim';
+      return r;
+    } catch (err) {
+      erros.push(motivo(err));
+      MAPAS.nominatimFora = Date.now() + 10 * 60_000;
+    }
+  } else erros.push('nominatim em pausa');
   try {
-    const r = await reserva();
-    MAPAS.ultimo = 'nominatim';
+    const r = await pelaPonte();
+    MAPAS.ultimo = 'ponte';
     return r;
   } catch (err) {
-    MAPAS.erro = `${erro}; ${String(err instanceof Error ? err.message : err)}`;
+    erros.push(motivo(err));
+    MAPAS.erro = erros.join('; ');
     throw new Error(MAPAS.erro);
   }
+}
+// Ponte dos mapas (banco, migração mapas_ponte): o banco faz o pedido ao Nominatim e guarda a resposta só até ela ser
+// lida aqui. Dois tipos e mais nenhum: a cidade de um ponto (arredondado a ~110 m; a resposta vem no nível da cidade)
+// e o lugar de um endereço do cadastro oficial. O ritmo (1 pedido a cada 1,1 s) e o teto do dia são do banco.
+async function ponte(tipo: 'cidade_do_ponto' | 'endereco', dados: Record<string, unknown>): Promise<unknown> {
+  const fim = Date.now() + 20_000;
+  let id = 0;
+  while (!id) {
+    const p = pontePedido(await rpc('mapas_pedir', { p_tipo: tipo, p_dados: dados, p_agente: UA }));
+    if (p.passo === 'ler') id = p.id;
+    else if (p.passo === 'esperar' && Date.now() + p.ms < fim) await sleep(p.ms);
+    else throw new Error(`ponte: ${p.passo === 'erro' ? p.motivo : 'ocupada'}`);
+  }
+  while (Date.now() < fim) {
+    await sleep(600);
+    const r = ponteLeitura(await rpc('mapas_resposta', { p_id: id }));
+    if (r.passo === 'pronto') return r.body;
+    if (r.passo === 'erro') throw new Error(`ponte: ${r.motivo}`);
+  }
+  throw new Error('ponte: sem resposta');
 }
 // Nominatim: um pedido por vez, com 1,1 s entre eles (regra de uso: no máximo 1 por segundo).
 let nominatimFila: Promise<unknown> = Promise.resolve();
@@ -127,6 +162,7 @@ async function municipalityAt(lat: number, lng: number): Promise<Municipality | 
   const place = await mapas(
     async () => cityFromReverse(await getJson(`https://photon.komoot.io/reverse?lat=${lat}&lon=${lng}`, 6000)),
     async () => cityFromNominatimReverse(await nominatim(`reverse?format=jsonv2&zoom=10&addressdetails=1&accept-language=pt-BR&lat=${lat}&lon=${lng}`)),
+    async () => cityFromNominatimReverse(await ponte('cidade_do_ponto', pontoDaPonte(lat, lng))),
   );
   let m: Municipality | null = null;
   if (place) {
@@ -196,6 +232,7 @@ async function geocodeBatch(m: Municipality, n: number) {
           pt = await mapas(
             async () => pickAddressResult(await getJson(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=5&bbox=-74.1,-33.9,-34.7,5.4`, 6000), m.name_key, m.uf),
             async () => pickNominatimAddress(await nominatim(`search?format=jsonv2&countrycodes=br&addressdetails=1&limit=5&accept-language=pt-BR&q=${encodeURIComponent(q)}`), m.name_key, m.uf),
+            async () => pickNominatimAddress(await ponte('endereco', { q: q.slice(0, 300) }), m.name_key, m.uf),
           );
         } catch {
           continue; // serviço fora do ar: tenta de novo num próximo lote
@@ -279,7 +316,7 @@ Deno.serve(async (req: Request) => {
     return json({ ok: false, error: 'invalid_json' }, 400);
   }
   try {
-    if (body.action === 'ping') return json({ ok: true, mapas: { ultimo: MAPAS.ultimo, photon_em_pausa: Date.now() < MAPAS.photonFora, erro: MAPAS.erro } });
+    if (body.action === 'ping') return json({ ok: true, mapas: { ultimo: MAPAS.ultimo, photon_em_pausa: Date.now() < MAPAS.photonFora, nominatim_em_pausa: Date.now() < MAPAS.nominatimFora, erro: MAPAS.erro } });
     if (body.action === 'garantir') {
       const pts = (Array.isArray(body.pontos) ? body.pontos : [])
         .map((p: { lat?: unknown; lng?: unknown }) => ({ lat: Number(p?.lat), lng: Number(p?.lng) }))

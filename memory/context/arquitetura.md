@@ -241,6 +241,29 @@
   coordenada (247) ficam parados. Saídas possíveis, decisão do dono: chave do Google Maps (custo) ou chamar o
   Nominatim pelo banco (`pg_net`), com migração aprovada.
 
+## Ponte dos mapas: rota gratuita do importador pelo banco (11/12; **só no ramo `ci/mapas-ponte`, nada na produção**)
+- **Por quê:** o Photon e o Nominatim recusam (403) os servidores das Edge Functions, mas atendem o banco, que sai
+  para a internet por outro endereço (conferido em 11/12 pelo `pg_net`: os dois responderam 200). O dono escolheu em
+  11/12 a rota gratuita (em vez da chave paga do Google Maps).
+- **Banco:** migração provisória `20261211180000_mapas_ponte` (só acréscimo; volta; pgTAP `610_mapas_ponte.sql`).
+  `mapas_pedir(tipo, dados, agente)` e `mapas_resposta(id)`, só para o `service_role`. Dois tipos e mais nenhum:
+  `cidade_do_ponto` (`{lat, lng}`: o banco arredonda a 3 casas, ~110 m, exige ponto no Brasil e pede `zoom=10`, a
+  resposta no nível da cidade) e `endereco` (`{q}`: endereço do cadastro oficial, `countrycodes=br`). O endereço do
+  serviço é fixo no código (`https://nominatim.openstreetmap.org`; exceção listada no `000_catalogo.sql`), 1 pedido a
+  cada 1,1 s (`private.mapas_ponte`, uma linha) e 3.000 por dia. `private.mapas_pedidos` guarda só o número do pedido,
+  o tipo e a hora. A resposta é apagada de `net._http_response` quando é lida (a que ninguém leu some em 1 hora, na
+  chamada seguinte, ou em 6 horas, pelo pg_net).
+- **Privacidade:** o ponto do paciente não é gravado em tabela do IMED; passa pela fila do `pg_net` só até o pedido
+  sair (o schema `net` é legível por `anon`/`authenticated` no SQL, pendência antiga do suporte do Supabase, mas não
+  é exposto pela API). O que a pessoa digita na busca não passa pela ponte: a `clinicas-proximas` não a usa.
+- **Função:** `importar-clinicas` ganha a terceira opção em `mapas()` (Photon → Nominatim → ponte; pausa de 10 min em
+  cada serviço que falha) e a função `ponte()` (pede, espera o ritmo, lê a resposta em até 20 s). Regras puras em
+  `lib.ts` (`pontePedido`, `ponteLeitura`, `pontoDaPonte`). Publicada antes da migração, só continua sem achar a
+  cidade, como hoje (o erro da ponte entra na lista do `ping`).
+- **Para publicar (com o dono na tela, nesta ordem):** aplicar a migração (os 5 passos do `banco.yml`), publicar a
+  `importar-clinicas` (versão 10, `verify_jwt` desligado), conferir pelo banco (`ping` → `mapas.ultimo: ponte` depois
+  de um `garantir` de ponto novo; `localizar` numa cidade com locais sem coordenada) e atualizar `supabase/implantado/`.
+
 ## Limitações conhecidas do ambiente do Claude
 - A sessão na nuvem não acessa supabase.co, IBGE, CNES nem Photon diretamente; usar o conector Supabase (SQL/MCP).
 - Overpass, Nominatim e Photon bloqueiam as Edge Functions do Supabase (conferido em 11/12) → OpenStreetMap roda no navegador.

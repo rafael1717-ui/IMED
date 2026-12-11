@@ -339,6 +339,35 @@ export function pickNominatimAddress(list: unknown, cityKey: string, uf: string)
   return null;
 }
 
+/* ---- Ponte dos mapas: quando os dois serviços recusam o servidor das funções, o pedido ao Nominatim sai do banco ---- */
+// O banco (migração mapas_ponte) faz o pedido pelo pg_net e guarda a resposta só até ela ser lida. São duas chamadas:
+// mapas_pedir devolve o número do pedido (ou "busy", com a espera: o banco deixa sair 1 pedido a cada 1,1 s) e
+// mapas_resposta devolve "pending" até a resposta chegar. Aqui só se lê o que o banco devolveu; quem espera é o index.ts.
+export type PontePedido = { passo: 'ler'; id: number } | { passo: 'esperar'; ms: number } | { passo: 'erro'; motivo: string };
+export function pontePedido(r: unknown): PontePedido {
+  const o = r && typeof r === 'object' && !Array.isArray(r) ? (r as Record<string, unknown>) : {};
+  if (o.status === 'pending' && Number.isSafeInteger(o.id)) return { passo: 'ler', id: o.id as number };
+  if (o.status === 'busy') {
+    const ms = Number(o.retry_ms);
+    return { passo: 'esperar', ms: Number.isFinite(ms) ? Math.min(Math.max(Math.ceil(ms), 50), 2000) : 1100 };
+  }
+  return { passo: 'erro', motivo: typeof o.status === 'string' && /^[a-z_]{1,30}$/.test(o.status) ? o.status : 'resposta estranha' };
+}
+export type PonteLeitura = { passo: 'pronto'; body: unknown } | { passo: 'esperar' } | { passo: 'erro'; motivo: string };
+export function ponteLeitura(r: unknown): PonteLeitura {
+  const o = r && typeof r === 'object' && !Array.isArray(r) ? (r as Record<string, unknown>) : {};
+  if (o.status === 'ok') return { passo: 'pronto', body: o.body ?? null };
+  if (o.status === 'pending') return { passo: 'esperar' };
+  if (o.status === 'error') {
+    const http = Number.isInteger(o.http) ? ` ${o.http}` : '';
+    return { passo: 'erro', motivo: `${typeof o.reason === 'string' && /^[a-z_]{1,30}$/.test(o.reason) ? o.reason : 'erro'}${http}` };
+  }
+  return { passo: 'erro', motivo: typeof o.status === 'string' && /^[a-z_]{1,30}$/.test(o.status) ? o.status : 'resposta estranha' };
+}
+// O ponto que vai para a ponte: arredondado a 3 casas (~110 m). O banco arredonda de novo, por garantia.
+export const pontoDaPonte = (lat: number, lng: number): { lat: number; lng: number } =>
+  ({ lat: Math.round(lat * 1000) / 1000, lng: Math.round(lng * 1000) / 1000 });
+
 export function addressQuery(e: { address_line: string | null; neighborhood: string | null }, city: string, uf: string): string | null {
   if (!e.address_line) return null;
   return [e.address_line, e.neighborhood, city, uf].filter(Boolean).join(', ');

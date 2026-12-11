@@ -172,11 +172,16 @@ Dr. Rafael Pereira Barreto Silva, médico, **CRM-SP 266930**, dono e responsáve
     paciente entra nem sai**. Nenhuma integração criada ainda. Conferido na produção: sem chave ou com chave errada →
     recusa (401); endereço que não existe → 404. Ficam para a 6.1b: marcar pela integração, avisos de saída (webhooks)
     e o limite por IP no gateway. Escolhas 6.1-a…o na arquitetura (§14).
+- 11/12 (**só no ramo `ci/mapas-ponte`; nada na produção**): **ponte dos mapas** (rota gratuita do importador) — quando
+  os serviços de mapas recusam as funções, o pedido ao Nominatim sai do banco (`mapas_pedir`/`mapas_resposta`, só o
+  servidor; ponto arredondado a ~110 m e resposta no nível da cidade; endereço do serviço fixo; 1 pedido a cada 1,1 s;
+  resposta apagada ao ser lida). Migração provisória `20261211180000_mapas_ponte` (volta, pgTAP `610`), `importar-clinicas`
+  com a terceira opção. Detalhes em `memory/context/arquitetura.md` ("Ponte dos mapas").
 - **Próximo:** clínica piloto (Dimaze) na agenda nova; pagamento (ramos `ci/pagamento-p1` e `-p2a`); ligar o site novo (pendências abaixo); fases do iMed Agenda acima; Turnstile e TURN; domínio próprio antes do 1º documento real.
 
 ## Pendências que dependem do Dr. Rafael
 - **Chaves novas do Supabase (prazo: 31/12/2026):** as três funções já estão no ar com as chaves novas (11/12). Falta só **desligar as chaves antigas** no painel do Supabase (Settings → API Keys), uns dias depois, avisando o Claude para repetir a conferência.
-- **Mapas do importador:** os dois serviços gratuitos (Photon e Nominatim) recusam o servidor. O dono escolheu em 11/12 a **rota gratuita pelo banco** (em preparo num ramo; a migração dela vai pedir uma aprovação própria). Até lá, cidade nova só entra pela fila e endereço sem coordenada fica parado; para o paciente nada quebra.
+- **Mapas do importador:** os dois serviços gratuitos (Photon e Nominatim) recusam o servidor das funções, mas atendem o banco. O dono escolheu em 11/12 a **rota gratuita pelo banco**: pronta no ramo `ci/mapas-ponte` (migração provisória `20261211180000_mapas_ponte` + `importar-clinicas` nova). Falta dizer "pode publicar os mapas" e aprovar na tela a migração e a função. Até lá, cidade nova só entra pela fila e endereço sem coordenada fica parado; para o paciente nada quebra.
 - **Site novo (10/11), nesta ordem:** (1) ~~ligar o GitHub Pages~~ feito (o site responde no endereço novo, conferido em 12/11); (2) Supabase → Authentication → URL Configuration: Site URL `https://rafael1717-ui.github.io/IMED/` e, em Redirect URLs, `https://rafael1717-ui.github.io/IMED/**` (sem isso a entrada por link e "Esqueci a senha" não voltam para o site novo); (3) ~~publicar as Edge Functions com as origens nova e antiga~~ feito em 11/11 (`clinicas-proximas` v8, `link-admin` v3); (4) domínio próprio (um comando: `node scripts/trocar-endereco.mjs https://dominio/`).
 - **iMed Agenda 4.4** (no ar): decidir quem da equipe recebe papel (decisão 21) e se as telas abrem para quem não é
   admin (4.4-a); quando sair a portaria federal dos feriados de 2027 (fim de dezembro), conferir com os 13 lançados.

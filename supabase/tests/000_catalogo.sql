@@ -297,6 +297,9 @@ insert into esperado_acl (fn, acl) values
     ('report_place_issue(text, uuid, text, text)', 'anon,authenticated'),
     ('request_status(uuid[], text[])', 'anon,authenticated'),
     ('save_claim_checks(uuid, jsonb)', 'authenticated'),
+    -- ponte dos mapas (rota gratuita do importador): só o servidor
+    ('mapas_pedir(text, jsonb, text)', ''),
+    ('mapas_resposta(bigint)', ''),
     ('save_establishment_geocodes(integer, jsonb)', ''),
     ('send_contact(text, text, text, text, text)', 'anon,authenticated'),
     ('set_contact_status(uuid, text)', 'authenticated'),
@@ -400,19 +403,22 @@ select is(
 -- Um banco novo (o do GitHub, a cópia local de alguém) tem de ser incapaz de chamar a produção: endereço de
 -- servidor fica em private.app_settings (vazia num banco novo), nunca no código.
 
--- Endereço de internet no código de função: proibido, fora a lista de exceções (hoje vazia). Se um dia uma
+-- Endereço de internet no código de função: proibido, fora a lista de exceções. Se um dia uma
 -- função precisar de um endereço fixo que NÃO seja de servidor do IMED (ex.: link para uma página pública),
 -- acrescente '<schema>.<função>' na lista e explique ao lado.
+-- Exceção: public.mapas_pedir (ponte dos mapas) tem o endereço do Nominatim (https://nominatim.openstreetmap.org), um
+-- serviço público do OpenStreetMap: fixo no código de propósito, para quem chama não escolher para onde o banco liga.
+-- Só o servidor (service_role) executa; num banco novo ninguém a chama.
 select is(
   array(select format('%I.%I', n.nspname, p.proname)
         from pg_proc p join pg_namespace n on n.oid = p.pronamespace
         where n.nspname in ('public', 'private', 'agenda') and p.prosrc ~* 'https?://'
           and not exists (select 1 from pg_depend d
                           where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')
-          and format('%I.%I', n.nspname, p.proname) <> all (array[]::text[])
+          and format('%I.%I', n.nspname, p.proname) <> all (array['public.mapas_pedir']::text[])
         order by 1),
   '{}'::text[],
-  'nenhuma função com endereço de internet (http:// ou https://) no código (o endereço fica em private.app_settings)'
+  'nenhuma função com endereço de internet (http:// ou https://) no código (o endereço fica em private.app_settings), fora a ponte dos mapas'
 );
 
 -- Sem exceção: endereço do Supabase (qualquer forma, inclusive <projeto>.functions.supabase.co ou montado em
@@ -444,8 +450,8 @@ select is(
           and not exists (select 1 from pg_depend d
                           where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')
         order by 1),
-  array['private.agenda_notify_tick', 'private.process_import_queue'],
-  'só private.process_import_queue e private.agenda_notify_tick chamam a internet (net.http_*), e leem o endereço de private.app_settings'
+  array['private.agenda_notify_tick', 'private.process_import_queue', 'public.mapas_pedir'],
+  'só private.process_import_queue e private.agenda_notify_tick (endereço lido de private.app_settings) e public.mapas_pedir (a ponte dos mapas: endereço fixo do Nominatim, só o servidor chama) chamam a internet (net.http_*)'
 );
 
 /* ===================== Pendências conhecidas (TODO: não reprovam) ===================== */

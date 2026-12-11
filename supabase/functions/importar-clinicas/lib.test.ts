@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   acceptedKeys, addressQuery, cityFromNominatimReverse, cityFromReverse, classify, cleanPhone, hasKey, keyHeaders, mapCnesRows, nameKey, namedKeys, newKeys,
-  pickAddressResult, pickNominatimAddress, PUBLISHABLE_VARS, publishableKey, SECRET_VARS, secretKey, shiftInfo, titleCase, validLocations, type CnesRow,
+  pickAddressResult, pickNominatimAddress, ponteLeitura, pontePedido, pontoDaPonte, PUBLISHABLE_VARS, publishableKey, SECRET_VARS, secretKey, shiftInfo, titleCase,
+  validLocations, type CnesRow,
 } from './lib.ts';
 
 const base = (o: Partial<CnesRow>): CnesRow => ({
@@ -208,4 +209,35 @@ test('Nominatim: endereço só vale no município certo e só se for rua ou casa
   assert.equal(pickNominatimAddress([{ addresstype: 'road', address: { ...sp, road: 'Avenida Angélica' } }], 'sao paulo', 'SP'), null);
   assert.equal(pickNominatimAddress([{ lat: '-34.6', lon: '-58.4', addresstype: 'road', address: { road: 'Avenida de Mayo', city: 'São Paulo', state: 'São Paulo', country_code: 'ar' } }], 'sao paulo', 'SP'), null);
   for (const v of [null, {}, { error: 'x' }, 'texto', []]) assert.equal(pickNominatimAddress(v, 'sao paulo', 'SP'), null);
+});
+
+test('ponte dos mapas: o que o banco devolve ao pedir e ao ler a resposta', () => {
+  // pedir: número do pedido, espera (1 pedido a cada 1,1 s, dentro de limites) ou erro com o código
+  assert.deepEqual(pontePedido({ status: 'pending', id: 812 }), { passo: 'ler', id: 812 });
+  assert.deepEqual(pontePedido({ status: 'busy', retry_ms: 640 }), { passo: 'esperar', ms: 640 });
+  assert.deepEqual(pontePedido({ status: 'busy', retry_ms: 3 }), { passo: 'esperar', ms: 50 });
+  assert.deepEqual(pontePedido({ status: 'busy', retry_ms: 999999 }), { passo: 'esperar', ms: 2000 });
+  assert.deepEqual(pontePedido({ status: 'busy' }), { passo: 'esperar', ms: 1100 });
+  assert.deepEqual(pontePedido({ status: 'limit' }), { passo: 'erro', motivo: 'limit' });
+  assert.deepEqual(pontePedido({ status: 'forbidden' }), { passo: 'erro', motivo: 'forbidden' });
+  assert.deepEqual(pontePedido({ status: 'pending', id: '812' }), { passo: 'erro', motivo: 'pending' });
+  for (const v of [null, [], 'texto', {}, { status: 'Texto <b>estranho</b>' }]) assert.deepEqual(pontePedido(v), { passo: 'erro', motivo: 'resposta estranha' });
+  // ler: pronto (com o corpo), aguardando ou erro (só código e número, nunca o texto que o serviço mandou)
+  assert.deepEqual(ponteLeitura({ status: 'ok', tipo: 'endereco', body: [{ lat: '-23.5', lon: '-46.6' }] }), { passo: 'pronto', body: [{ lat: '-23.5', lon: '-46.6' }] });
+  assert.deepEqual(ponteLeitura({ status: 'ok' }), { passo: 'pronto', body: null });
+  assert.deepEqual(ponteLeitura({ status: 'pending' }), { passo: 'esperar' });
+  assert.deepEqual(ponteLeitura({ status: 'error', reason: 'http', http: 403 }), { passo: 'erro', motivo: 'http 403' });
+  assert.deepEqual(ponteLeitura({ status: 'error', reason: 'no_answer' }), { passo: 'erro', motivo: 'no_answer' });
+  assert.deepEqual(ponteLeitura({ status: 'error', reason: '<html>bloqueado</html>' }), { passo: 'erro', motivo: 'erro' });
+  assert.deepEqual(ponteLeitura({ status: 'not_found' }), { passo: 'erro', motivo: 'not_found' });
+  for (const v of [null, [], 'texto', {}]) assert.deepEqual(ponteLeitura(v), { passo: 'erro', motivo: 'resposta estranha' });
+  // a resposta da ponte passa pelas mesmas regras do Nominatim direto
+  assert.deepEqual(cityFromNominatimReverse((ponteLeitura({ status: 'ok', body: { address: { city: 'Campinas', 'ISO3166-2-lvl4': 'BR-SP', country_code: 'br' } } }) as { body: unknown }).body),
+    { city: 'Campinas', uf: 'SP' });
+});
+
+test('ponte dos mapas: o ponto sai arredondado a 3 casas (~110 m)', () => {
+  assert.deepEqual(pontoDaPonte(-23.5505199, -46.6333094), { lat: -23.551, lng: -46.633 });
+  assert.deepEqual(pontoDaPonte(-22.9, -47.06), { lat: -22.9, lng: -47.06 });
+  assert.ok(!/\d\.\d{4}/.test(JSON.stringify(pontoDaPonte(-3.7318616, -38.5266704))));
 });

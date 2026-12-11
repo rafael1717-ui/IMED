@@ -92,7 +92,8 @@ env:
   # fora da lista), "Provisória antes da produção" (marca no cabeçalho e versão até ULTIMA_NA_PRODUCAO: entraria em "P"
   # como se já estivesse na produção, sem ser reaplicada nem ter a volta comparada com P) e "Partes fora de ordem" (parte
   # com versão menor ou igual à da parte anterior).
-  PENDENTES_NA_PRODUCAO: ''
+  PENDENTES_NA_PRODUCAO: >-
+    20261211180000_mapas_ponte
   # Porta do banco local (supabase/config.toml, [db] port) e a senha fixa que a CLI usa no banco local.
   DB_VIGIA: 'postgresql://postgres:postgres@127.0.0.1:54322/postgres?connect_timeout=2'
   SUPABASE_TELEMETRY_DISABLED: '1'
